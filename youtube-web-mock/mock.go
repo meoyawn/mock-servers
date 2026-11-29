@@ -83,6 +83,7 @@ type Server struct {
 	videoTitles             map[string]string
 	videoArtwork            map[string]string
 	channels                map[string]ChannelFixture
+	searches                map[string]SearchFixture
 	videoDates              map[string]videoDates
 	failedRanges            map[string]int64
 	mediaWindows            map[string]chan int64
@@ -146,6 +147,7 @@ func Start(ctx context.Context, config Config) (*Server, error) {
 	mock.unavailableVideos = make(map[string]bool)
 	mock.playerScript = config.PlayerScript
 	mock.channels = make(map[string]ChannelFixture)
+	mock.searches = make(map[string]SearchFixture)
 	mock.videoDates = make(map[string]videoDates)
 	mock.playbackSubreasons = make(map[string]string)
 	mock.sabrVideos = make(map[string]bool)
@@ -212,6 +214,9 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		return
 	case http.MethodPost + " " + "/__mock__/channel":
 		server.configureChannel(writer, request)
+		return
+	case http.MethodPost + " " + "/__mock__/search":
+		server.configureSearch(writer, request)
 		return
 	case http.MethodPost + " " + "/__mock__/gate":
 		server.configureGate(writer, request)
@@ -436,6 +441,10 @@ func (server *Server) serveProxied(writer io.Writer, request *http.Request) {
 func (server *Server) serveMediaPath(writer io.Writer, request *http.Request) {
 	if strings.HasPrefix(request.URL.Path, "/@") {
 		server.serveChannel(writer, request)
+		return
+	}
+	if request.URL.Path == "/youtubei/v1/search" {
+		server.serveSearch(writer, request)
 		return
 	}
 	if strings.HasPrefix(request.URL.Path, "/embed/") {

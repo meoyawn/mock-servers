@@ -52,5 +52,5 @@ curl --proxy http://127.0.0.1:3128 --cacert .cache/ca/youtube-web-mock-ca.pem \
 | `YOUTUBE_WEB_MOCK_CA_FILE`           | `/ca/youtube-web-mock-ca.pem`      |
 | `YOUTUBE_WEB_MOCK_FIXTURE_DIRECTORY` | `/fixtures/youtube`                |
 
-Test controls (`/__mock__/playlist`, `channel`, `gate`, `range-failure`,
-`media-window`, `requests`) are plain HTTP on the same port.
+Test controls (`/__mock__/playlist`, `channel`, `search`, `gate`,
+`range-failure`, `media-window`, `requests`) are plain HTTP on the same port.
