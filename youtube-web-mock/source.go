@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,15 @@ func (server *Server) sourceFixturePath(name string) (string, error) {
 	}
 }
 
+// audioFixtures are the shapes of fragmented AAC a media_fixture may name, for
+// a video with that audio alone.
+var audioFixtures = []string{
+	"audio/rounded-fragment-times.mp4",
+	"audio/fragment-gap.mp4",
+	"audio/fragment-overlap.mp4",
+	"audio/unfamiliar-boxes.mp4",
+}
+
 // Metadata is obtained from the same bytes served by the downloader. Test
 // expectations remain independently authored and check the downloaded source.
 //
@@ -44,6 +54,9 @@ func (server *Server) fixturePlayerResponse(
 	ctx context.Context,
 	videoID, name string,
 ) (map[string]any, error) {
+	if slices.Contains(audioFixtures, name) {
+		return audioOnlyPlayerResponse(videoID, name), nil
+	}
 	path, err := server.sourceFixturePath(name)
 	if err != nil {
 		return nil, err

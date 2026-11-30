@@ -574,7 +574,7 @@ func ordinaryPlayerResponse(videoID string) map[string]any {
 		return lowResolutionPlayerResponse(videoID)
 	}
 	if strings.HasPrefix(videoID, "a") {
-		return audioOnlyPlayerResponse(videoID)
+		return audioOnlyPlayerResponse(videoID, "dash-range/1080/manifest-stream1.mp4")
 	}
 	if strings.HasPrefix(videoID, "o") {
 		return opusPlayerResponse(videoID)
@@ -811,7 +811,7 @@ func dashPlayerWithStreaming(videoID string, streaming map[string]any) map[strin
 }
 
 //nolint:mnd // Independent provider response contracts keep their wire keys and fixture values literal.
-func audioOnlyPlayerResponse(videoID string) map[string]any {
+func audioOnlyPlayerResponse(videoID, fixture string) map[string]any {
 	return map[string]any{
 		"playabilityStatus": map[string]string{"status": "OK"},
 		"videoDetails": map[string]string{
@@ -821,7 +821,7 @@ func audioOnlyPlayerResponse(videoID string) map[string]any {
 			"author":        "Listenbox",
 		},
 		"streamingData": map[string]any{"adaptiveFormats": []map[string]any{{
-			"itag": 140, "url": fixtureURL("dash-range/1080/manifest-stream1.mp4", videoID),
+			"itag": 140, "url": fixtureURL(fixture, videoID),
 			"mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 128_000,
 			"audioQuality": "AUDIO_QUALITY_MEDIUM", "audioSampleRate": "48000", "audioChannels": 2,
 		}}},

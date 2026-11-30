@@ -86,6 +86,7 @@ func generateTopologies(ctx context.Context, output string) error {
 	commands := make(map[string][]string)
 	for _, generate := range []func(context.Context, string, map[string][]string) error{
 		generateNativeHLS, generateDASHRanges, generateFallback, generateOpus,
+		generateAudioShapes,
 	} {
 		if err := generate(ctx, output, commands); err != nil {
 			return err
