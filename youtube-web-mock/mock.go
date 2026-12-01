@@ -83,6 +83,8 @@ type Server struct {
 	videoTitles             map[string]string
 	videoArtwork            map[string]string
 	channels                map[string]ChannelFixture
+	channelPages            map[string]ChannelFixture
+	videoDetails            map[string]videoDetails
 	searches                map[string]SearchFixture
 	videoDates              map[string]videoDates
 	failedRanges            map[string]int64
@@ -139,6 +141,7 @@ func Start(ctx context.Context, config Config) (*Server, error) {
 		playlists:             make(map[string]PlaylistFixture),
 		videoTitles:           make(map[string]string),
 		videoArtwork:          make(map[string]string),
+		videoDetails:          make(map[string]videoDetails),
 		tls: &tls.Config{
 			MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate},
 		},
@@ -146,7 +149,7 @@ func Start(ctx context.Context, config Config) (*Server, error) {
 	mock.server = &http.Server{Handler: mock, ReadHeaderTimeout: readHeaderTimeout}
 	mock.unavailableVideos = make(map[string]bool)
 	mock.playerScript = config.PlayerScript
-	mock.channels = make(map[string]ChannelFixture)
+	mock.channels, mock.channelPages = make(map[string]ChannelFixture), make(map[string]ChannelFixture)
 	mock.searches = make(map[string]SearchFixture)
 	mock.videoDates = make(map[string]videoDates)
 	mock.playbackSubreasons = make(map[string]string)
@@ -431,8 +434,8 @@ func (server *Server) serveProxied(writer io.Writer, request *http.Request) {
 		)
 	case "/youtubei/v1/player":
 		server.servePlayer(writer, request)
-	case "/youtubei/v1/browse":
-		server.servePlaylist(writer, request)
+	case browsePath:
+		server.serveBrowse(writer, request)
 	default:
 		server.serveMediaPath(writer, request)
 	}
@@ -441,6 +444,14 @@ func (server *Server) serveProxied(writer io.Writer, request *http.Request) {
 func (server *Server) serveMediaPath(writer io.Writer, request *http.Request) {
 	if strings.HasPrefix(request.URL.Path, "/@") {
 		server.serveChannel(writer, request)
+		return
+	}
+	if request.URL.Path == "/youtubei/v1/next" {
+		server.serveWatchNext(writer, request)
+		return
+	}
+	if request.URL.Path == "/youtubei/v1/navigation/resolve_url" {
+		server.serveResolveURL(writer, request)
 		return
 	}
 	if request.URL.Path == "/youtubei/v1/search" {
@@ -472,6 +483,7 @@ func (server *Server) playerResponse(videoID string) map[string]any {
 	server.mu.Lock()
 	title, artwork := server.videoTitles[videoID], server.videoArtwork[videoID]
 	dates := server.videoDates[videoID]
+	configured := server.videoDetails[videoID]
 	server.mu.Unlock()
 	if original, ok := response["videoDetails"].(map[string]string); ok {
 		details := make(map[string]any, len(original)+1)
@@ -487,6 +499,12 @@ func (server *Server) playerResponse(videoID string) map[string]any {
 			}
 		}
 		response["videoDetails"] = details
+	}
+	if details, ok := response["videoDetails"].(map[string]any); ok {
+		if title != "" {
+			details["title"] = title
+		}
+		configured.apply(details)
 	}
 	if dates.published == "" {
 		dates.published = "2024-05-06T12:30:00Z"

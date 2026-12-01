@@ -61,6 +61,12 @@ type PlaylistVideo struct {
 	RateLimited       bool `json:"rate_limited,omitempty"`
 	NativeRateLimited bool `json:"native_rate_limited,omitempty"`
 	LiveOffline       bool `json:"live_offline,omitempty"`
+	// Live streams as it's asked for; Upcoming has yet to.
+	Live     bool `json:"live,omitempty"`
+	Upcoming bool `json:"upcoming,omitempty"`
+	// Owner is the channel it's of.
+	Owner       *Owner `json:"owner,omitempty"`
+	Description string `json:"description,omitempty"`
 	// PostLive answers like a stream that ended moments ago, before YouTube
 	// processed its VOD: segmented media without a known byte length.
 	PostLive bool `json:"post_live,omitempty"`
@@ -78,6 +84,10 @@ type PlaylistFixture struct {
 	TitlePrefix string            `json:"title_prefix,omitempty"`
 	Pages       [][]PlaylistVideo `json:"pages"`
 	FailPage    *int              `json:"fail_page,omitempty"`
+	// Owner is the channel whose playlist it is.
+	Owner *Owner `json:"owner,omitempty"`
+	// Artist is whose release it is, which only its watch page says.
+	Artist *Owner `json:"artist,omitempty"`
 	// HiddenVideos are omitted by YouTube, so their IDs cannot prove absence.
 	HiddenVideos   int  `json:"hidden_videos,omitempty"`
 	PreferenceForm bool `json:"preference_form,omitempty"`
@@ -137,7 +147,7 @@ func (server *Server) configurePlaylist(writer http.ResponseWriter, request *htt
 			server.playerDisconnects[video.ID] = video.PlayerDisconnect
 			server.rateLimitedVideos[video.ID] = video.RateLimited
 			server.nativeRateLimited[video.ID] = video.NativeRateLimited
-			server.configureLiveState(video)
+			server.configureDetails(video)
 		}
 	}
 	server.mu.Unlock()
@@ -166,6 +176,10 @@ func (server *Server) servePlaylist(writer io.Writer, request *http.Request) {
 	fixture, found := server.playlists[id]
 	server.mu.Unlock()
 	if !found {
+		if shorts, kept := server.shortsPlaylist(id); kept {
+			writeJSON(writer, shorts)
+			return
+		}
 		writeJSON(writer, playlistResponse(strings.TrimPrefix(id, "PL")))
 		return
 	}
@@ -257,7 +271,7 @@ func playlistInitialResponse(fixture PlaylistFixture, entries []map[string]any,
 			},
 		},
 	}
-	if fixture.ArtworkURL != "" {
+	if fixture.ArtworkURL != "" || fixture.Owner != nil {
 		response["sidebar"] = playlistSidebar(fixture, title)
 	}
 	if fixture.ItemSection {
@@ -285,12 +299,13 @@ func playlistInitialResponse(fixture PlaylistFixture, entries []map[string]any,
 	return response
 }
 
+//nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
 func playlistContinuationView(token string) map[string]any {
 	return map[string]any{"continuationItemViewModel": map[string]any{
 		"trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
 		"continuationCommand": map[string]any{"innertubeCommand": map[string]any{
 			"commandMetadata": map[string]any{"webCommandMetadata": map[string]any{
-				"sendPost": true, "apiUrl": "/youtubei/v1/browse",
+				"sendPost": true, "apiUrl": browsePath,
 			}},
 			"continuationCommand": map[string]string{
 				"token": token, "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
@@ -407,6 +422,7 @@ func playlistEntry(video PlaylistVideo, titlePrefix string) map[string]any {
 	if video.Malformed {
 		delete(renderer, "title")
 	}
+	video.describe(renderer)
 	return map[string]any{"playlistVideoRenderer": renderer}
 }
 
@@ -509,29 +525,37 @@ func playlistMenu(video PlaylistVideo) map[string]any {
 
 //nolint:goconst,mnd // Independent provider response contracts keep their wire keys and fixture values literal.
 func playlistSidebar(fixture PlaylistFixture, title string) map[string]any {
-	return map[string]any{
-		"playlistSidebarRenderer": map[string]any{"items": []any{
-			map[string]any{"playlistSidebarPrimaryInfoRenderer": map[string]any{
-				"stats": []any{},
-				"title": map[string]string{"simpleText": title},
-				"thumbnailRenderer": map[string]any{
-					"playlistCustomThumbnailRenderer": map[string]any{
-						"thumbnail": map[string]any{
-							"thumbnails": []any{
-								map[string]any{
-									"url":    fixture.ArtworkURL,
-									"width":  1400,
-									"height": 1400,
-								},
-							},
-						},
-					},
+	thumbnails := []any{}
+	if fixture.ArtworkURL != "" {
+		thumbnails = append(thumbnails, map[string]any{
+			"url":    fixture.ArtworkURL,
+			"width":  1400,
+			"height": 1400,
+		})
+	}
+	items := []any{
+		map[string]any{"playlistSidebarPrimaryInfoRenderer": map[string]any{
+			"stats": []any{},
+			"title": map[string]string{"simpleText": title},
+			"thumbnailRenderer": map[string]any{
+				"playlistCustomThumbnailRenderer": map[string]any{
+					"thumbnail": map[string]any{"thumbnails": thumbnails},
 				},
-			}},
+			},
 		}},
 	}
+	if fixture.Owner != nil {
+		items = append(items, map[string]any{"playlistSidebarSecondaryInfoRenderer": map[string]any{
+			"videoOwner": map[string]any{"videoOwnerRenderer": map[string]any{
+				"title":     fixture.Owner.byline(),
+				"thumbnail": map[string]any{"thumbnails": []any{}},
+			}},
+		}})
+	}
+	return map[string]any{"playlistSidebarRenderer": map[string]any{"items": items}}
 }
 
+//nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
 func playlistSectionContents(entries []map[string]any, id string) map[string]any {
 	// Structural fixture based on the 2026-10-22 capture: members belong
 	// to ItemSection, with a sibling continuation outside that listing.

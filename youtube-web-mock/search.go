@@ -15,6 +15,8 @@ type SearchVideo struct {
 	Channel string `json:"channel"`
 	// Length is the badge over the thumbnail, such as "4:05". A result without one is live.
 	Length string `json:"length,omitempty"`
+	// Live streams as it's searched for.
+	Live bool `json:"live,omitempty"`
 }
 
 // SearchFixture is scoped to one exact query; changing it cannot affect sibling tests.
@@ -97,6 +99,11 @@ func searchVideoRenderer(video SearchVideo) map[string]any {
 		"ownerText":          text(video.Channel),
 		"longBylineText":     text(video.Channel),
 		"shortViewCountText": map[string]string{"simpleText": "1M views"},
+	}
+	if video.Live {
+		renderer["badges"] = []map[string]any{{"metadataBadgeRenderer": map[string]string{
+			"style": "BADGE_STYLE_TYPE_LIVE_NOW", "label": "LIVE",
+		}}}
 	}
 	if video.Length != "" {
 		length := map[string]string{"simpleText": video.Length}

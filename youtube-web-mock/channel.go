@@ -10,10 +10,19 @@ import (
 
 const channelBodyLimit = 16 << 20
 
-// ChannelFixture scopes channel HTML and failures to one test-owned handle.
+// ChannelFixture scopes channel HTML and failures to one test-owned handle,
+// and a channel's page in the API to its ID.
 type ChannelFixture struct {
-	Handle   string `json:"handle"`
-	ID       string `json:"id"`
+	Handle string `json:"handle"`
+	ID     string `json:"id"`
+	// Name, Description, Tabs, Playlists and Shorts are its page's. A tab is its slug:
+	// videos, shorts, streams, playlists, podcasts, releases.
+	Name        string            `json:"name,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Tabs        []string          `json:"tabs,omitempty"`
+	Playlists   []ChannelPlaylist `json:"playlists,omitempty"`
+	Shorts      []ChannelShort    `json:"shorts,omitempty"`
+
 	HTML     string `json:"html,omitempty"`
 	Status   int    `json:"status,omitempty"`
 	Location string `json:"location,omitempty"`
@@ -29,6 +38,9 @@ func (server *Server) configureChannel(writer http.ResponseWriter, request *http
 	}
 	server.mu.Lock()
 	server.channels[fixture.Handle] = fixture
+	if len(fixture.Tabs) > 0 {
+		server.channelPages[fixture.ID] = fixture
+	}
 	server.mu.Unlock()
 	writer.WriteHeader(http.StatusNoContent)
 }
