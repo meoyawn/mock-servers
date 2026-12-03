@@ -4,7 +4,8 @@
 // finds those shows and their episodes by what a search says
 // ("about <title>", "once about <title>" for an episode a feed no longer
 // has) and nothing else, its chart empty; and for Listenjar's own feeds, at
-// /listenjar/<feed id>.xml. What it doesn't have answers 501 and is listed at
+// /listenjar/<feed id>.xml. A test publishes a show's next episode at
+// /test/episodes. What it doesn't have answers 501 and is listed at
 // /test/unknown.
 package podcasthostmock
 
@@ -39,6 +40,9 @@ type Server struct {
 	mux     *http.ServeMux
 	mu      sync.Mutex
 	unknown []string
+	// published is how many episodes each show, by title, has had published
+	// since the host started.
+	published map[string]int
 }
 
 // NewServer serves a new host on addr.
@@ -51,13 +55,14 @@ func NewServer(addr string) (*http.Server, error) {
 
 // NewHandler is a new host.
 func NewHandler() *Server {
-	server := &Server{mux: http.NewServeMux()}
+	server := &Server{mux: http.NewServeMux(), published: map[string]int{}}
 	nothing := func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNotFound) }
 	server.mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.WriteHeader(http.StatusNoContent)
 	})
 	server.mux.HandleFunc("GET /test/unknown", server.listUnknown)
-	server.mux.HandleFunc("GET "+feedPath, feed)
+	server.mux.HandleFunc("POST /test/episodes", server.publish)
+	server.mux.HandleFunc("GET "+feedPath, server.feed)
 	server.mux.HandleFunc("GET /listenjar/{file}", listenjarFeed)
 	server.mux.HandleFunc("GET /search", search)
 	// Asked for chapters, or a connection to play on: there's nothing to it.
