@@ -2,7 +2,6 @@ projects:
   cloudflare-cache: cloudflare-cache
   duckfunnel-mock: duckfunnel-mock
   google-oauth-mock: google-oauth-mock
-  listenjar-api-mock: listenjar-api-mock
   podcast-host-mock: podcast-host-mock
   stripe-mock: stripe-mock
   turnstile-mock: turnstile-mock
