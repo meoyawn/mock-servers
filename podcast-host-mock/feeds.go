@@ -80,7 +80,8 @@ func rss(writer http.ResponseWriter, request *http.Request, title, link string, 
 		out := firstPublished.AddDate(0, 0, max(0, number-episodes))
 		fmt.Fprintf(&items, `
 <item><title>%s</title><guid>%d</guid><pubDate>%s</pubDate>
-<enclosure url="http://%s%s" type="audio/mpeg" length="1"/>`, name, number, out.Format(http.TimeFormat), host, audioPath)
+<enclosure url="http://%s%s" type="audio/mpeg" length="1"/>`,
+			name, number, out.Format(http.TimeFormat), host, audioPath)
 		if video {
 			for _, height := range []int{360, 1080} {
 				fmt.Fprintf(&items, `
