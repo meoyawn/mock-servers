@@ -8,7 +8,10 @@ anything it does not model. None of them ever contacts the real provider.
 | Module                                       | Stands in for                                                      |
 | -------------------------------------------- | ------------------------------------------------------------------ |
 | [`cloudflare-cache`](cloudflare-cache/)       | Cloudflare edge cache and the zone `purge_cache` API               |
+| [`duckfunnel-mock`](duckfunnel-mock/)         | duckfunnel's product analytics ingest                              |
 | [`google-oauth-mock`](google-oauth-mock/)     | Google OAuth 2.0 authorize, token, revoke, and userinfo endpoints   |
+| [`listenjar-api-mock`](listenjar-api-mock/)   | Listenjar's API as its app calls it, and its browser tunnel        |
+| [`podcast-host-mock`](podcast-host-mock/)     | A podcast's host and Apple's podcast directory                     |
 | [`stripe-mock`](stripe-mock/)                 | Stripe Customers, Subscriptions, Checkout, Portal, and webhooks    |
 | [`turnstile-mock`](turnstile-mock/)           | Cloudflare Turnstile widget script and `siteverify`                |
 | [`youtube-data-api-v3`](youtube-data-api-v3/) | YouTube Data API v3 publishing surface, checked against its spec   |
