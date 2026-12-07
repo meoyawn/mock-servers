@@ -393,46 +393,51 @@ func playlistEntry(video PlaylistVideo, titlePrefix string) map[string]any {
 	if video.Lockup {
 		return playlistLockup(video, title, durationText)
 	}
+	if video.Unavailable {
+		return playlistUnavailableEntry(video, title)
+	}
 	renderer := map[string]any{
 		"videoId":    video.ID,
-		"isPlayable": !video.Unavailable,
+		"isPlayable": true,
 		"title": map[string]any{
 			"runs": []map[string]string{{"text": title}},
 			"accessibility": map[string]any{
 				"accessibilityData": map[string]string{"label": title},
 			},
 		},
-		"lengthSeconds": strconv.FormatInt(
-			duration,
-			10,
-		),
-		"lengthText": map[string]string{"simpleText": durationText},
-		"thumbnail":  map[string]any{"thumbnails": []any{}},
-		"navigationEndpoint": map[string]any{
-			"watchEndpoint": map[string]string{"videoId": video.ID},
-		},
+		"lengthSeconds":      strconv.FormatInt(duration, 10),
+		"lengthText":         map[string]string{"simpleText": durationText},
+		"thumbnail":          map[string]any{"thumbnails": []any{}},
+		"navigationEndpoint": playlistWatchEndpoint(video.ID),
 	}
 	if duration == 0 {
-		delete(
-			renderer,
-			"lengthSeconds",
-		)
+		delete(renderer, "lengthSeconds")
 		delete(renderer, "lengthText")
 	}
 	if video.Malformed {
 		delete(renderer, "title")
 	}
-	if video.Unavailable {
-		// As YouTube lists a private or deleted video: its placeholder title
-		// alone, with no label, length or owner, and not playable.
-		delete(renderer["title"].(map[string]any), "accessibility")
-		delete(renderer, "isPlayable")
-		delete(renderer, "lengthSeconds")
-		delete(renderer, "lengthText")
-		return map[string]any{"playlistVideoRenderer": renderer}
-	}
 	video.describe(renderer)
 	return map[string]any{"playlistVideoRenderer": renderer}
+}
+
+// playlistUnavailableEntry lists a private or deleted video as YouTube does:
+// its placeholder title alone, with no label, length or owner, and not playable.
+func playlistUnavailableEntry(video PlaylistVideo, title string) map[string]any {
+	renderer := map[string]any{
+		"videoId":            video.ID,
+		"title":              map[string]any{"runs": []map[string]string{{"text": title}}},
+		"thumbnail":          map[string]any{"thumbnails": []any{}},
+		"navigationEndpoint": playlistWatchEndpoint(video.ID),
+	}
+	if video.Malformed {
+		delete(renderer, "title")
+	}
+	return map[string]any{"playlistVideoRenderer": renderer}
+}
+
+func playlistWatchEndpoint(videoID string) map[string]any {
+	return map[string]any{"watchEndpoint": map[string]string{"videoId": videoID}}
 }
 
 func playlistLockup(video PlaylistVideo, title, durationText string) map[string]any {
