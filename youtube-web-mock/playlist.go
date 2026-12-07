@@ -434,6 +434,14 @@ func playlistLockup(video PlaylistVideo, title, durationText string) map[string]
 	if video.ToggleableMenu {
 		metadata["menuButton"] = playlistMenu(video)
 	}
+	if age, ok := video.age(true); ok {
+		metadata["metadata"] = map[string]any{"contentMetadataViewModel": map[string]any{
+			"metadataRows": []any{map[string]any{"metadataParts": []any{
+				map[string]any{"text": map[string]string{"content": "2 views"}},
+				map[string]any{"text": map[string]string{"content": age}},
+			}}},
+		}}
+	}
 	return map[string]any{"lockupViewModel": map[string]any{
 		"contentId":   video.ID,
 		"contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
@@ -458,6 +466,44 @@ func playlistLockup(video PlaylistVideo, title, durationText string) map[string]
 		},
 		"metadata": map[string]any{"lockupMetadataViewModel": metadata},
 	}}
+}
+
+// age says how long ago the video came out, as YouTube's listings say it:
+// rounded down, in days up to two weeks, then weeks, months and years. A
+// lockup says it short (`3d ago`), an older renderer in words (`3 days ago`).
+// Nothing for a video without a [PlaylistVideo.PublishedAt].
+//
+//nolint:mnd // YouTube's own thresholds.
+func (video PlaylistVideo) age(short bool) (string, bool) {
+	published, err := time.Parse(time.RFC3339, video.PublishedAt)
+	if err != nil {
+		return "", false
+	}
+	age := time.Since(published)
+	days := int(age.Hours() / 24)
+	var count int
+	var unit, abbreviation string
+	switch {
+	case age < time.Hour:
+		count, unit, abbreviation = int(age.Minutes()), "minute", "m"
+	case days < 1:
+		count, unit, abbreviation = int(age.Hours()), "hour", "h"
+	case days < 14:
+		count, unit, abbreviation = days, "day", "d"
+	case days < 30:
+		count, unit, abbreviation = days/7, "week", "w"
+	case days < 365:
+		count, unit, abbreviation = max(1, days*12/365), "month", "mo"
+	default:
+		count, unit, abbreviation = days/365, "year", "y"
+	}
+	if short {
+		return fmt.Sprintf("%d%s ago", count, abbreviation), true
+	}
+	if count != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s ago", count, unit), true
 }
 
 //nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.

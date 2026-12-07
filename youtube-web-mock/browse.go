@@ -293,13 +293,18 @@ func (server *Server) configureDetails(video PlaylistVideo) {
 	server.configureLiveState(video)
 }
 
-// describe adds a video's channel, and that it's live, to its entry in a
-// playlist.
+// describe adds a video's channel, how long ago it came out, and that it's
+// live, to its entry in a playlist.
 //
 //nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
 func (video PlaylistVideo) describe(renderer map[string]any) {
 	if video.Owner != nil {
 		renderer["shortBylineText"] = video.Owner.byline()
+	}
+	if age, ok := video.age(false); ok {
+		renderer["videoInfo"] = map[string]any{"runs": []map[string]string{
+			{"text": "2 views"}, {"text": " • "}, {"text": age},
+		}}
 	}
 	if !video.Live && !video.Upcoming {
 		return
