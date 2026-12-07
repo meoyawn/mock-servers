@@ -422,6 +422,15 @@ func playlistEntry(video PlaylistVideo, titlePrefix string) map[string]any {
 	if video.Malformed {
 		delete(renderer, "title")
 	}
+	if video.Unavailable {
+		// As YouTube lists a private or deleted video: its placeholder title
+		// alone, with no label, length or owner, and not playable.
+		delete(renderer["title"].(map[string]any), "accessibility")
+		delete(renderer, "isPlayable")
+		delete(renderer, "lengthSeconds")
+		delete(renderer, "lengthText")
+		return map[string]any{"playlistVideoRenderer": renderer}
+	}
 	video.describe(renderer)
 	return map[string]any{"playlistVideoRenderer": renderer}
 }
