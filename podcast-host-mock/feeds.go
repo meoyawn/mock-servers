@@ -16,7 +16,8 @@ import (
 var firstPublished = time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
 
 // feed is a show's RSS: titled `title`, its page `link`, with as many
-// `episodes` and those published since, which have `video` too if asked.
+// `episodes` and those published since, which have `video` and a WebVTT
+// `transcript` too if asked.
 func (server *Server) feed(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	title := query.Get("title")
@@ -36,7 +37,7 @@ func (server *Server) feed(writer http.ResponseWriter, request *http.Request) {
 	server.mu.Lock()
 	since := server.published[title]
 	server.mu.Unlock()
-	rss(writer, request, title, query.Get("link"), query.Has("video"), episodes, since)
+	rss(writer, request, title, query.Get("link"), query.Has("video"), query.Has("transcript"), episodes, since)
 }
 
 // publish puts out the next episode of the show titled `title`, after the
@@ -61,14 +62,17 @@ func listenjarFeed(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
-	rss(writer, request, "Listenjar feed "+feedID, "", false, 1, 0)
+	rss(writer, request, "Listenjar feed "+feedID, "", false, false, 1, 0)
 }
 
 // rss answers as a podcast's host does: with what the feed is (ETag) and when
 // it changed (Last-Modified), 304 to a request that names either, and to HEAD
 // the length its body would have. Its `episodes` came out together, the
 // `since` after them a day apart.
-func rss(writer http.ResponseWriter, request *http.Request, title, link string, video bool, episodes, since int) {
+func rss(
+	writer http.ResponseWriter, request *http.Request,
+	title, link string, video, transcript bool, episodes, since int,
+) {
 	host := local(request)
 	changed := firstPublished.AddDate(0, 0, since)
 	var items strings.Builder
@@ -89,6 +93,10 @@ func rss(writer http.ResponseWriter, request *http.Request, title, link string, 
 <podcast:source uri="http://%s%s%d.mp4"/></podcast:alternateEnclosure>`, height, host, videoPrefix, height)
 			}
 		}
+		if transcript {
+			fmt.Fprintf(&items, `
+<podcast:transcript url="http://%s%s" type="text/vtt" language="en"/>`, host, transcriptPath)
+		}
 		items.WriteString("</item>")
 	}
 	page := ""
@@ -106,4 +114,27 @@ func rss(writer http.ResponseWriter, request *http.Request, title, link string, 
 	writer.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	writer.Header().Set("ETag", fmt.Sprintf(`"%x"`, sum.Sum64()))
 	http.ServeContent(writer, request, "", changed, bytes.NewReader(body.Bytes()))
+}
+
+// transcriptVTT is every episode's transcript: a few lines over its ten
+// minutes, each a cue, with nothing said between them.
+const transcriptVTT = `WEBVTT
+
+00:00:00.000 --> 00:00:05.000
+Ten minutes of nothing, and this is how it starts.
+
+00:00:05.000 --> 00:00:10.000
+Nothing happens for a long while after that.
+
+00:05:00.000 --> 00:05:06.000
+Halfway through, the quiet goes on.
+
+00:09:50.000 --> 00:10:00.000
+And that was ten minutes of nothing.
+`
+
+// transcriptFile answers for every episode's transcript.
+func transcriptFile(writer http.ResponseWriter, _ *http.Request) {
+	writer.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	_, _ = writer.Write([]byte(transcriptVTT))
 }

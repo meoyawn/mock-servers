@@ -4,7 +4,9 @@ A podcast's host, and Apple's podcast directory that finds its shows.
 
 - `GET /feed.xml?title=…`: a show's RSS, of one episode, "Ten minutes of nothing" (guid `1`), unless
   `episodes=` asks for more; `link=` is its page, and `video` gives each episode a 360p and a 1080p
-  video too. Nobody fetches the audio or video: `/silence.mp3` and `/silence-*` answer 404.
+  video too, and `transcript` a WebVTT `podcast:transcript`, `/transcript.vtt`: four lines over the
+  ten minutes, at 0:00, 0:05, 5:00 and 9:50. Nobody fetches the audio or video: `/silence.mp3` and
+  `/silence-*` answer 404.
 - `GET /listenjar/{feed id}.xml`: a feed Listenjar hosts, titled "Listenjar feed {feed id}".
 - Each feed answers as a host's does: with an `ETag` and a `Last-Modified`, 304 to a request that
   names either, and `HEAD` with the length of the body it would send.

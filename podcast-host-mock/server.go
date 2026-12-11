@@ -1,6 +1,7 @@
 // Package podcasthostmock stands in for a podcast's host: shows of one
 // episode each unless asked for more, at /feed.xml?title=…, whose audio and
-// video nobody fetches. It answers for Apple's podcast directory too, which
+// video nobody fetches, and whose transcript (`&transcript`) is a few lines
+// of WebVTT. It answers for Apple's podcast directory too, which
 // finds those shows and their episodes by what a search says
 // ("about <title>", "once about <title>" for an episode a feed no longer
 // has) and nothing else, its chart empty; and for Listenjar's own feeds, at
@@ -26,6 +27,7 @@ const (
 	readHeaderTimeout = 5 * time.Second
 	feedPath          = "/feed.xml"
 	audioPath         = "/silence.mp3"
+	transcriptPath    = "/transcript.vtt"
 	videoPrefix       = "/silence-"
 	// EpisodeTitle is every show's first episode's.
 	EpisodeTitle = "Ten minutes of nothing"
@@ -65,6 +67,7 @@ func NewHandler() *Server {
 	server.mux.HandleFunc("GET "+feedPath, server.feed)
 	server.mux.HandleFunc("GET /listenjar/{file}", listenjarFeed)
 	server.mux.HandleFunc("GET /search", search)
+	server.mux.HandleFunc("GET "+transcriptPath, transcriptFile)
 	// Asked for chapters, or a connection to play on: there's nothing to it.
 	server.mux.HandleFunc("GET "+audioPath, nothing)
 	server.mux.HandleFunc("GET /{video}", func(writer http.ResponseWriter, request *http.Request) {
