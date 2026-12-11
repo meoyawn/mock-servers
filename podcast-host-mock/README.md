@@ -15,7 +15,9 @@ A podcast's host, and Apple's podcast directory that finds its shows.
 - `GET /search`: Apple's search, which finds a show by `term=about <title>` and, with
   `entity=podcastEpisode`, its episode; `once about <title>` finds an episode its feed no longer
   has. Its feed is `/feed.xml?title=<title>` on this host as `localhost`, encoded as the URL's own.
-- Apple's chart, any path with `/rss/toppodcasts/`: empty.
+- `GET /lookup`: Apple's lookup by id, which knows no show by one.
+- Apple's charts, any path with `/rss/toppodcasts/` (the older one) or `/podcasts/top/` (the newer):
+  empty.
 
 Any page may read it. Anything else answers 501 and is listed at `GET /test/unknown`; `GET /healthz`
 answers 204 once it serves.

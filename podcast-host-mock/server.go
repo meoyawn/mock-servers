@@ -67,6 +67,10 @@ func NewHandler() *Server {
 	server.mux.HandleFunc("GET "+feedPath, server.feed)
 	server.mux.HandleFunc("GET /listenjar/{file}", listenjarFeed)
 	server.mux.HandleFunc("GET /search", search)
+	// Apple's lookup by id: it knows no show by one.
+	server.mux.HandleFunc("GET /lookup", func(writer http.ResponseWriter, _ *http.Request) {
+		nothingFound(writer)
+	})
 	server.mux.HandleFunc("GET "+transcriptPath, transcriptFile)
 	// Asked for chapters, or a connection to play on: there's nothing to it.
 	server.mux.HandleFunc("GET "+audioPath, nothing)
@@ -83,7 +87,9 @@ func NewHandler() *Server {
 // ServeHTTP lets any page read it, as the app in a browser does Apple's directory.
 func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Access-Control-Allow-Origin", "*")
-	if request.Method == http.MethodGet && strings.Contains(request.URL.Path, "/rss/toppodcasts/") {
+	// Apple's charts, the older one by country and the newer one: both empty.
+	if request.Method == http.MethodGet &&
+		(strings.Contains(request.URL.Path, "/rss/toppodcasts/") || strings.Contains(request.URL.Path, "/podcasts/top/")) {
 		answer(writer, map[string]any{"feed": map[string]any{}})
 		return
 	}
@@ -126,13 +132,18 @@ func local(request *http.Request) string {
 	return net.JoinHostPort("localhost", port)
 }
 
+// nothingFound answers as Apple's directory does when it has nothing.
+func nothingFound(writer http.ResponseWriter) {
+	answer(writer, map[string]any{"results": []any{}})
+}
+
 // search is Apple's answer to a search.
 func search(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	term := query.Get("term")
 	lost := strings.HasPrefix(term, gone)
 	if !lost && !strings.HasPrefix(term, about) {
-		answer(writer, map[string]any{"results": []any{}})
+		nothingFound(writer)
 		return
 	}
 	title := strings.TrimPrefix(strings.TrimPrefix(term, gone), about)
