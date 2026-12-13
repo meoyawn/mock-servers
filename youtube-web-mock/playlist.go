@@ -51,11 +51,14 @@ type PlaylistVideo struct {
 	NativeMediaForbidden      bool           `json:"native_media_forbidden,omitempty"`
 	NativePlaybackUnavailable bool           `json:"native_playback_unavailable,omitempty"`
 	LoginRequired             bool           `json:"login_required,omitempty"`
-	Private                   bool           `json:"private,omitempty"`
-	SABR                      bool           `json:"sabr,omitempty"`
-	MobileSABR                bool           `json:"mobile_sabr,omitempty"`
-	EmbeddingDisabled         bool           `json:"embedding_disabled,omitempty"`
-	PlayerDisconnect          bool           `json:"player_disconnect,omitempty"`
+	// FirstVisitorBotChecked bot-checks the first visitor to ask for it, each
+	// time they ask, and no other: a session YouTube has taken against.
+	FirstVisitorBotChecked bool `json:"first_visitor_bot_checked,omitempty"`
+	Private                bool `json:"private,omitempty"`
+	SABR                   bool `json:"sabr,omitempty"`
+	MobileSABR             bool `json:"mobile_sabr,omitempty"`
+	EmbeddingDisabled      bool `json:"embedding_disabled,omitempty"`
+	PlayerDisconnect       bool `json:"player_disconnect,omitempty"`
 	// RateLimited answers every player client the way YouTube answers a
 	// session it has rate-limited; NativeRateLimited limits only VisionOS.
 	RateLimited       bool `json:"rate_limited,omitempty"`
@@ -136,7 +139,7 @@ func (server *Server) configurePlaylist(writer http.ResponseWriter, request *htt
 			server.sabrVideos[video.ID] = video.SABR
 			server.mobileSABR[video.ID] = video.MobileSABR
 			server.embeddingDisabled[video.ID] = video.EmbeddingDisabled
-			server.loginRequiredVideos[video.ID] = video.loginReason()
+			server.configureLogin(video)
 			server.forbiddenMedia[video.ID] = video.MediaForbidden
 			server.refusedAudioVariants[video.ID] = video.RefusedAudioVariant
 			server.mobileForbiddenProbes[video.ID] = video.MobileMediaProbeForbidden
@@ -154,12 +157,26 @@ func (server *Server) configurePlaylist(writer http.ResponseWriter, request *htt
 	writer.WriteHeader(http.StatusNoContent)
 }
 
+// configureLogin sets who the video wants signed in: everyone, or the first
+// visitor to ask from now on.
+func (server *Server) configureLogin(video PlaylistVideo) {
+	server.loginRequiredVideos[video.ID] = video.loginReason()
+	delete(server.botChecked, video.ID)
+	if !video.FirstVisitorBotChecked {
+		return
+	}
+	if server.botChecked == nil {
+		server.botChecked = make(map[string]string)
+	}
+	server.botChecked[video.ID] = ""
+}
+
 func (video PlaylistVideo) loginReason() string {
 	if video.Private {
 		return "Private video"
 	}
 	if video.LoginRequired {
-		return "Sign in to confirm you’re not a bot"
+		return botCheckReason
 	}
 	return ""
 }

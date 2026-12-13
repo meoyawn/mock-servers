@@ -37,6 +37,7 @@ const (
 	privateFileMode       = 0o600
 	controlBodyLimit      = 64 << 10
 	anonymousVisitor      = "listenbox-anonymous-visitor"
+	botCheckReason        = "Sign in to confirm you’re not a bot"
 	playerTimestamp       = 12345
 	playlistSuffixLength  = 10
 	certificateSerialBits = 128
@@ -76,25 +77,30 @@ type Server struct {
 	tls      *tls.Config
 	fixtures string
 
-	mu                      sync.Mutex
-	requests                map[string][]Request
-	gates                   map[string]chan struct{}
-	playlists               map[string]PlaylistFixture
-	videoTitles             map[string]string
-	videoArtwork            map[string]string
-	channels                map[string]ChannelFixture
-	channelPages            map[string]ChannelFixture
-	videoDetails            map[string]videoDetails
-	searches                map[string]SearchFixture
-	videoDates              map[string]videoDates
-	failedRanges            map[string]int64
-	mediaWindows            map[string]chan int64
-	unavailableVideos       map[string]bool
-	playbackSubreasons      map[string]string
-	sabrVideos              map[string]bool
-	mobileSABR              map[string]bool
-	embeddingDisabled       map[string]bool
-	loginRequiredVideos     map[string]string
+	mu                  sync.Mutex
+	requests            map[string][]Request
+	gates               map[string]chan struct{}
+	playlists           map[string]PlaylistFixture
+	videoTitles         map[string]string
+	videoArtwork        map[string]string
+	channels            map[string]ChannelFixture
+	channelPages        map[string]ChannelFixture
+	videoDetails        map[string]videoDetails
+	searches            map[string]SearchFixture
+	videoDates          map[string]videoDates
+	failedRanges        map[string]int64
+	mediaWindows        map[string]chan int64
+	unavailableVideos   map[string]bool
+	playbackSubreasons  map[string]string
+	sabrVideos          map[string]bool
+	mobileSABR          map[string]bool
+	embeddingDisabled   map[string]bool
+	loginRequiredVideos map[string]string
+	// botChecked has the videos that bot-check the first visitor to ask for
+	// them, for good, and nobody else, and who that was: nobody yet is "".
+	botChecked map[string]string
+	// visitors counts the anonymous visitors handed out.
+	visitors                int
 	forbiddenMedia          map[string]bool
 	refusedAudioVariants    map[string]bool
 	mobileForbiddenProbes   map[string]bool
@@ -395,7 +401,7 @@ func requestContext(request *http.Request) string {
 func (server *Server) serveProxied(writer io.Writer, request *http.Request) {
 	switch request.URL.Path {
 	case "/sw.js_data":
-		serveServiceWorker(writer, request)
+		server.serveServiceWorker(writer, request)
 	case "/":
 		writeProxyResponse(writer, http.StatusOK, "<!doctype html>")
 	case "/iframe_api":
@@ -1446,16 +1452,10 @@ func (server *Server) servePlayer(writer io.Writer, request *http.Request) {
 		// real embedded JS fetch; serveConnect owns and closes the tunnel.
 		return
 	}
-	if body.Context.Client.VisitorData != anonymousVisitor {
-		writeJSON(
-			writer,
-			map[string]any{
-				"playabilityStatus": map[string]string{
-					"status": "LOGIN_REQUIRED",
-					"reason": "Anonymous visitor session missing",
-				},
-			},
-		)
+	if reason := server.visitorRefusal(body.VideoID, body.Context.Client.VisitorData); reason != "" {
+		writeJSON(writer, map[string]any{"playabilityStatus": map[string]string{
+			"status": "LOGIN_REQUIRED", "reason": reason,
+		}})
 		return
 	}
 	state := server.playerAccess(body.VideoID)
@@ -1463,7 +1463,7 @@ func (server *Server) servePlayer(writer io.Writer, request *http.Request) {
 	client := request.Header.Get("X-Youtube-Client-Name")
 	if session != nil && client != "101" && !session.authorizes(request) {
 		writeJSON(writer, map[string]any{"playabilityStatus": map[string]string{
-			"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you’re not a bot",
+			"status": "LOGIN_REQUIRED", "reason": botCheckReason,
 		}})
 		return
 	}
@@ -1484,10 +1484,40 @@ func (server *Server) servePlayer(writer io.Writer, request *http.Request) {
 	writeJSON(writer, response)
 }
 
+// visitorRefusal says why videoID's player wants visitor signed in, if it
+// does: no session handed them out, or they were the first to ask for a video
+// that bot-checks its first visitor, every time they ask.
+func (server *Server) visitorRefusal(videoID, visitor string) string {
+	if !strings.HasPrefix(visitor, anonymousVisitor) {
+		return "Anonymous visitor session missing"
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	first, checks := server.botChecked[videoID]
+	if !checks {
+		return ""
+	}
+	if first == "" {
+		first = visitor
+		server.botChecked[videoID] = visitor
+	}
+	if first != visitor {
+		return ""
+	}
+	return botCheckReason
+}
+
+// serveServiceWorker starts a session as a visitor of its own, as YouTube
+// does: who a session is to YouTube is what it was handed here.
+//
 //nolint:mnd // Independent provider response contract: positional service-worker data.
-func serveServiceWorker(writer io.Writer, request *http.Request) {
+func (server *Server) serveServiceWorker(writer io.Writer, request *http.Request) {
+	server.mu.Lock()
+	server.visitors++
+	visitor := fmt.Sprintf("%s-%d", anonymousVisitor, server.visitors)
+	server.mu.Unlock()
 	device := make([]any, 108)
-	device[0], device[1], device[13] = "en", "US", anonymousVisitor
+	device[0], device[1], device[13] = "en", "US", visitor
 	device[16], device[17], device[18] = "2.20260925.01.00", "Windows", "10.0"
 	// Anonymous service-worker responses may omit the optional install data.
 	if request.Header.Get("Cookie") != "" {
