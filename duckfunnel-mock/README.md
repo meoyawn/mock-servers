@@ -1,7 +1,7 @@
 # duckfunnel-mock
 
-[duckfunnel](https://github.com/meoyawn/duckfunnel)'s ingest, `POST /v1/events`, `/v1/online` and
-`/v1/forget`: it keeps what each client sends, by the client ID in its Basic credentials (any secret
+[duckfunnel](https://github.com/meoyawn/duckfunnel)'s ingest, `POST /v1/in`, `/v1/here` and
+`/v1/forget` (plus legacy `/v1/events` and `/v1/online`): it keeps what each client sends, by the client ID in its Basic credentials (any secret
 does), without checking what a client may send. A page on any origin may send, as duckfunnel lets an
 app in a browser.
 

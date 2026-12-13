@@ -50,10 +50,13 @@ func NewHandler() *Server {
 	})
 	server.mux.HandleFunc("GET /test/unknown", server.listUnknown)
 	server.mux.HandleFunc("GET /test/told/{client}", server.tell)
-	server.mux.HandleFunc("POST /v1/events", server.takeEvents)
-	server.mux.HandleFunc("POST /v1/online", server.keep(func(to *told, sent json.RawMessage) {
+	online := server.keep(func(to *told, sent json.RawMessage) {
 		to.Online = append(to.Online, sent)
-	}))
+	})
+	server.mux.HandleFunc("POST /v1/in", server.takeEvents)
+	server.mux.HandleFunc("POST /v1/here", online)
+	server.mux.HandleFunc("POST /v1/events", server.takeEvents)
+	server.mux.HandleFunc("POST /v1/online", online)
 	server.mux.HandleFunc("POST /v1/forget", server.keep(func(to *told, sent json.RawMessage) {
 		to.Forgotten = append(to.Forgotten, sent)
 	}))
