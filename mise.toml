@@ -4,3 +4,7 @@ go = "1.27.4"
 ffmpeg = { version = "9.0.2", os = ["linux", "macos"] }
 shellcheck = "0.11.0"
 "aqua:moonrepo/moon" = "2.5.6"
+
+[env]
+# Mise provisions every tool; Moon must never look for or run proto.
+MOON_TOOLCHAIN_FORCE_GLOBALS = "true"
