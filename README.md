@@ -7,6 +7,7 @@ anything it does not model. None of them ever contacts the real provider.
 
 | Module                                       | Stands in for                                                      |
 | -------------------------------------------- | ------------------------------------------------------------------ |
+| [`apple-id-mock`](apple-id-mock/)             | Sign in with Apple: authorize, keys, token, and revoke             |
 | [`cloudflare-cache`](cloudflare-cache/)       | Cloudflare edge cache and the zone `purge_cache` API               |
 | [`duckfunnel-mock`](duckfunnel-mock/)         | duckfunnel's product analytics ingest                              |
 | [`google-oauth-mock`](google-oauth-mock/)     | Google OAuth 2.0 authorize, token, revoke, and userinfo endpoints   |

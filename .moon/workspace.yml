@@ -1,4 +1,5 @@
 projects:
+  apple-id-mock: apple-id-mock
   cloudflare-cache: cloudflare-cache
   duckfunnel-mock: duckfunnel-mock
   google-oauth-mock: google-oauth-mock
