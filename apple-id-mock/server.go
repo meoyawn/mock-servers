@@ -123,7 +123,9 @@ type Server struct {
 	// Each Apple Account's authorizations and exchanges, by sub.
 	counts map[string]State
 	state  State
-	mux    *http.ServeMux
+	// storeKit signs the App Store's data (storekit.go).
+	storeKit *storeKitChain
+	mux      *http.ServeMux
 }
 
 // New starts an instance with an identity token key of its own.
@@ -136,6 +138,10 @@ func New(config Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create Apple ID mock: identity token key: %w", err)
 	}
+	storeKit, err := newStoreKitChain()
+	if err != nil {
+		return nil, fmt.Errorf("create Apple ID mock: %w", err)
+	}
 	server := &Server{
 		mu:        sync.Mutex{},
 		config:    config,
@@ -147,6 +153,7 @@ func New(config Config) (*Server, error) {
 		people:    make(map[string]Person),
 		counts:    make(map[string]State),
 		state:     State{AuthorizationCount: 0, ExchangeCount: 0, Revocations: nil},
+		storeKit:  storeKit,
 		mux:       http.NewServeMux(),
 	}
 	server.mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) {
@@ -159,6 +166,8 @@ func New(config Config) (*Server, error) {
 	server.mux.HandleFunc("POST /__mock__/authorize", server.nativeAuthorize)
 	server.mux.HandleFunc("GET /__mock__/state", server.mockState)
 	server.mux.HandleFunc("POST /__mock__/reset", server.reset)
+	server.mux.HandleFunc("GET /__mock__/storekit/root", server.storeKitRoot)
+	server.mux.HandleFunc("POST /__mock__/storekit/sign", server.storeKitSign)
 	server.mux.HandleFunc("/", func(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, fmt.Sprintf("Apple ID mock does not model %s %s", request.Method, request.URL.Path),
 			http.StatusNotImplemented)

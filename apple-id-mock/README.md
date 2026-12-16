@@ -3,7 +3,9 @@
 Sign in with Apple (`appleid.apple.com`) for tests: the web authorization page,
 the identity tokens' public keys, the authorization code exchange, and token
 revocation. Each instance signs identity tokens with an RSA key of its own,
-made at startup, and never contacts Apple.
+made at startup, and never contacts Apple. It also signs the App Store's data
+(StoreKit 2 transactions, App Store Server Notifications v2) with a certificate
+chain of its own, for a server that checks purchases.
 
 ```sh
 APPLE_ID_MOCK_ADDR=127.0.0.1:8089 go run ./cmd/apple-id-mock
@@ -74,3 +76,20 @@ else:
 
 Revoking a person's refresh token makes their next sign-in to that client a
 first one again.
+
+## The App Store's signed data
+
+The App Store signs transactions, renewal info and server notifications as a
+JWS: ES256, with the certificate chain in the header's `x5c` (base64 DER, the
+leaf first, then Apple's WWDR intermediate, then Apple Root CA - G3). Each
+instance makes such a chain at startup: P-256 keys, the leaf marked with
+`1.2.840.113635.100.6.11.1` and the intermediate with
+`1.2.840.113635.100.6.2.1`, as Apple's are, valid from a year before startup
+for ten years.
+
+- `GET /__mock__/storekit/root`: the chain's root certificate, as PEM. A server
+  under test trusts it in place of Apple Root CA - G3.
+- `POST /__mock__/storekit/sign` with any JSON object: `{"jws"}`, that object
+  signed as the App Store signs its data, byte for byte. A notification's
+  `signedTransactionInfo` and `signedRenewalInfo` are JWS too: sign them first,
+  then the `signedPayload` that holds them.
