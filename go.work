@@ -1,6 +1,7 @@
 go 1.27.0
 
 use (
+	./apple-id-mock
 	./cloudflare-cache
 	./duckfunnel-mock
 	./google-oauth-mock
