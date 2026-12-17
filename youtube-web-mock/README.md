@@ -61,3 +61,9 @@ serves only `fmt=json3`, the way YouTube writes it: a captioner's track as one
 segment per line, a speech recognition (`"kind": "asr"`) track with each word
 timed, each line kept up while the next is said, and the break appended as an
 event of its own.
+
+A playlist video's `chapters` (the creator's, from its description) and
+`auto_chapters` (YouTube's own) become the markers of its watch page's player
+bar: `/youtubei/v1/next` for its `videoId` answers with a
+`multiMarkersPlayerBarRenderer` whose `DESCRIPTION_CHAPTERS` and
+`AUTO_CHAPTERS` markers list them, and no player bar when it has neither.
