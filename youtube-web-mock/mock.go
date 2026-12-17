@@ -114,6 +114,7 @@ type Server struct {
 	liveOfflineVideos       map[string]bool
 	postLiveVideos          map[string]bool
 	fixturePlayers          map[string]map[string]any
+	videoCaptions           map[string][]CaptionTrack
 	cloneIdentifierPlayer   bool
 	playerScript            string
 }
@@ -392,7 +393,7 @@ func requestContext(request *http.Request) string {
 			}
 		}
 	}
-	if context == "" && request.URL.Path == "/watch" {
+	if context == "" && (request.URL.Path == "/watch" || request.URL.Path == timedTextPath) {
 		context = request.URL.Query().Get("v")
 	}
 	return context
@@ -464,6 +465,10 @@ func (server *Server) serveMediaPath(writer io.Writer, request *http.Request) {
 		server.serveSearch(writer, request)
 		return
 	}
+	if request.URL.Path == timedTextPath {
+		server.serveTimedText(writer, request)
+		return
+	}
 	if strings.HasPrefix(request.URL.Path, "/embed/") {
 		server.serveEmbedPage(writer, request)
 		return
@@ -518,6 +523,7 @@ func (server *Server) playerResponse(videoID string) map[string]any {
 	if dates.uploaded == "" {
 		dates.uploaded = "2024-05-06"
 	}
+	server.addCaptions(response, videoID)
 	response["microformat"] = map[string]any{"playerMicroformatRenderer": map[string]any{
 		"publishDate": dates.published, "uploadDate": dates.uploaded,
 		"thumbnail": map[string]any{"thumbnails": []any{}}, "lengthSeconds": "2",

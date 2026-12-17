@@ -54,3 +54,10 @@ curl --proxy http://127.0.0.1:3128 --cacert .cache/ca/youtube-web-mock-ca.pem \
 
 Test controls (`/__mock__/playlist`, `channel`, `search`, `gate`,
 `range-failure`, `media-window`, `requests`) are plain HTTP on the same port.
+
+A playlist video's `captions` become caption tracks in every player client's
+response, at signed `/api/timedtext` addresses that name `fmt=srv3`. The mock
+serves only `fmt=json3`, the way YouTube writes it: a captioner's track as one
+segment per line, a speech recognition (`"kind": "asr"`) track with each word
+timed, each line kept up while the next is said, and the break appended as an
+event of its own.

@@ -285,11 +285,12 @@ func (server *Server) shortsPlaylist(id string) (map[string]any, bool) {
 }
 
 // configureDetails records what a video's player says over its fixture's own,
-// and its live lifecycle. The caller holds server.mu.
+// its captions, and its live lifecycle. The caller holds server.mu.
 func (server *Server) configureDetails(video PlaylistVideo) {
 	server.videoDetails[video.ID] = videoDetails{
 		owner: video.Owner, live: video.Live, upcoming: video.Upcoming, description: video.Description,
 	}
+	server.configureCaptions(video)
 	server.configureLiveState(video)
 }
 
