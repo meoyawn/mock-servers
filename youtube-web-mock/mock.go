@@ -117,6 +117,7 @@ type Server struct {
 	videoCaptions           map[string][]CaptionTrack
 	videoAudioLanguages     map[string][]string
 	rateLimitedCaptions     map[string]bool
+	videoChapters           map[string]videoChapters
 	cloneIdentifierPlayer   bool
 	playerScript            string
 }

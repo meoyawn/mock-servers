@@ -121,9 +121,14 @@ func (server *Server) serveBrowse(writer io.Writer, request *http.Request) {
 func (server *Server) serveWatchNext(writer io.Writer, request *http.Request) {
 	var body struct {
 		PlaylistID string `json:"playlistId"`
+		VideoID    string `json:"videoId"`
 	}
 	if err := json.NewDecoder(io.LimitReader(request.Body, controlBodyLimit)).Decode(&body); err != nil {
 		writeProxyResponse(writer, http.StatusBadRequest, "invalid watch request")
+		return
+	}
+	if body.PlaylistID == "" && body.VideoID != "" {
+		server.serveVideoWatchNext(writer, request, body.VideoID)
 		return
 	}
 	server.mu.Lock()
@@ -291,6 +296,7 @@ func (server *Server) configureDetails(video PlaylistVideo) {
 		owner: video.Owner, live: video.Live, upcoming: video.Upcoming, description: video.Description,
 	}
 	server.configureCaptions(video)
+	server.configureChapters(video)
 	server.configureLiveState(video)
 }
 

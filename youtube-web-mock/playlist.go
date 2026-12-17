@@ -81,6 +81,11 @@ type PlaylistVideo struct {
 	// CaptionsRateLimited answers its caption reads with 429, as YouTube
 	// does once a client has read too many.
 	CaptionsRateLimited bool `json:"captions_rate_limited,omitempty"`
+	// Chapters are the creator's chapters, from timestamps in the description;
+	// AutoChapters are the ones YouTube made. The watch page's player bar
+	// lists both, the creator's first.
+	Chapters     []Chapter `json:"chapters,omitempty"`
+	AutoChapters []Chapter `json:"auto_chapters,omitempty"`
 }
 
 type videoDates struct {
