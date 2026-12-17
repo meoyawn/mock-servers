@@ -1,7 +1,9 @@
 package youtubewebmock
 
 import (
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 )
@@ -27,8 +29,85 @@ type CaptionCue struct {
 func (server *Server) configureCaptions(video PlaylistVideo) {
 	if server.videoCaptions == nil {
 		server.videoCaptions = make(map[string][]CaptionTrack)
+		server.videoAudioLanguages = make(map[string][]string)
+		server.rateLimitedCaptions = make(map[string]bool)
 	}
 	server.videoCaptions[video.ID] = video.Captions
+	server.videoAudioLanguages[video.ID] = video.AudioLanguages
+	server.rateLimitedCaptions[video.ID] = video.CaptionsRateLimited
+}
+
+// addAudioTracks describes a dubbed video's audio the way the player response
+// does: each format with audio carries its track, the original's the default
+// one, and each dub adds an audio format of its own. The response it returns
+// shares no format with the one it is given, which may be a stored fixture.
+//
+//nolint:goconst // Independent provider response contracts keep their wire keys literal.
+func (server *Server) addAudioTracks(response map[string]any, videoID string) map[string]any {
+	server.mu.Lock()
+	languages := server.videoAudioLanguages[videoID]
+	server.mu.Unlock()
+	streaming, ok := response["streamingData"].(map[string]any)
+	if len(languages) == 0 || !ok {
+		return response
+	}
+	described := maps.Clone(response)
+	streaming = maps.Clone(streaming)
+	described["streamingData"] = streaming
+	for _, key := range []string{"formats", "adaptiveFormats"} {
+		if formats, listed := formatList(streaming[key]); listed {
+			streaming[key] = dubbedFormats(formats, languages)
+		}
+	}
+	return described
+}
+
+// formatList reads a stored or decoded list of formats.
+func formatList(value any) ([]map[string]any, bool) {
+	switch listed := value.(type) {
+	case []map[string]any:
+		return listed, true
+	case []any:
+		formats := make([]map[string]any, 0, len(listed))
+		for _, format := range listed {
+			if format, ok := format.(map[string]any); ok {
+				formats = append(formats, format)
+			}
+		}
+		return formats, true
+	default:
+		return nil, false
+	}
+}
+
+// dubbedFormats copies formats, marking audio as the original language's
+// default track, and adds an audio format for each dub.
+//
+//nolint:goconst // Independent provider response contracts keep their wire keys literal.
+func dubbedFormats(formats []map[string]any, languages []string) []map[string]any {
+	tracked := make([]map[string]any, 0, len(formats)+len(languages)-1)
+	var dubbable map[string]any
+	for _, format := range formats {
+		format = maps.Clone(format)
+		if _, audible := format["audioQuality"]; audible {
+			format["audioTrack"] = map[string]any{
+				"audioIsDefault": true, "id": languages[0] + ".4", "displayName": languages[0] + " original",
+			}
+			if dubbable == nil {
+				dubbable = format
+			}
+		}
+		tracked = append(tracked, format)
+	}
+	for _, dub := range languages[1:] {
+		if dubbable != nil {
+			dubbed := maps.Clone(dubbable)
+			dubbed["audioTrack"] = map[string]any{"audioIsDefault": false, "id": dub + ".3", "displayName": dub}
+			dubbed["url"] = fmt.Sprint(dubbable["url"]) + "&xtags=acont%3Ddubbed-auto%3Alang%3D" + dub
+			tracked = append(tracked, dubbed)
+		}
+	}
+	return tracked
 }
 
 // addCaptions lists the video's tracks the way the player response does, each
@@ -85,7 +164,12 @@ func (server *Server) serveTimedText(writer io.Writer, request *http.Request) {
 	}
 	server.mu.Lock()
 	tracks := server.videoCaptions[query.Get("v")]
+	limited := server.rateLimitedCaptions[query.Get("v")]
 	server.mu.Unlock()
+	if limited {
+		writeProxyResponse(writer, http.StatusTooManyRequests, "")
+		return
+	}
 	for _, track := range tracks {
 		if track.Language == query.Get("lang") && track.Kind == query.Get("kind") {
 			writeJSON(writer, json3Captions(track))

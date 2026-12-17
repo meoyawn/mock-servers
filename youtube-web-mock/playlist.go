@@ -72,6 +72,12 @@ type PlaylistVideo struct {
 	PostLive bool `json:"post_live,omitempty"`
 	// Captions are the video's caption tracks, which every player client lists.
 	Captions []CaptionTrack `json:"captions,omitempty"`
+	// AudioLanguages are a dubbed video's audio tracks: its original audio's
+	// language first, then YouTube's dubs. Every player client lists them.
+	AudioLanguages []string `json:"audio_languages,omitempty"`
+	// CaptionsRateLimited answers its caption reads with 429, as YouTube
+	// does once a client has read too many.
+	CaptionsRateLimited bool `json:"captions_rate_limited,omitempty"`
 }
 
 type videoDates struct {

@@ -109,6 +109,8 @@ type Server struct {
 	postLiveVideos          map[string]bool
 	fixturePlayers          map[string]map[string]any
 	videoCaptions           map[string][]CaptionTrack
+	videoAudioLanguages     map[string][]string
+	rateLimitedCaptions     map[string]bool
 	cloneIdentifierPlayer   bool
 	playerScript            string
 }
@@ -518,6 +520,7 @@ func (server *Server) playerResponse(videoID string) map[string]any {
 		dates.uploaded = "2024-05-06"
 	}
 	server.addCaptions(response, videoID)
+	response = server.addAudioTracks(response, videoID)
 	response["microformat"] = map[string]any{"playerMicroformatRenderer": map[string]any{
 		"publishDate": dates.published, "uploadDate": dates.uploaded,
 		"thumbnail": map[string]any{"thumbnails": []any{}}, "lengthSeconds": "2",
