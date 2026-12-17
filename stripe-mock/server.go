@@ -249,11 +249,16 @@ func (s *Server) api(r *http.Request) (any, error) {
 	}
 	switch r.Method + " " + path {
 	case "POST /v1/subscriptions":
+		trialDays, err := trialPeriodDays(r.Form.Get("trial_period_days"))
+		if err != nil {
+			return nil, err
+		}
 		return s.createSubscription(
 			r.Form.Get(customerResourceName),
 			r.Form.Get("items[0][price]"),
 			metadata(r.Form, "metadata"),
 			r.Form.Get("payment_behavior"),
+			trialDays,
 		)
 	case "POST /v1/checkout/sessions":
 		return s.createCheckout(r.Form)
@@ -301,8 +306,8 @@ func (s *Server) customerResource(r *http.Request) (any, error) {
 	if c == nil {
 		return nil, requestError("No such customer: " + id)
 	}
-	if len(parts) == 2 && parts[1] == "balance_transactions" && r.Method == http.MethodPost {
-		return s.balanceTransaction(c, r.Form)
+	if len(parts) == 2 && parts[1] == "balance_transactions" {
+		return s.customerBalanceTransactions(c, r)
 	}
 	if len(parts) != 1 {
 		return nil, nil
@@ -323,7 +328,18 @@ func (s *Server) customerResource(r *http.Request) (any, error) {
 	}
 }
 
-func (s *Server) balanceTransaction(c *customer, f url.Values) (object, error) {
+func (s *Server) customerBalanceTransactions(c *customer, r *http.Request) (any, error) {
+	switch r.Method {
+	case http.MethodPost:
+		return s.balanceTransaction(c, r.Form)
+	case http.MethodGet:
+		return balanceTransactions(c, r.Form)
+	default:
+		return nil, nil
+	}
+}
+
+func (s *Server) balanceTransaction(c *customer, f url.Values) (*balanceTransaction, error) {
 	amount, err := strconv.ParseInt(f.Get("amount"), 10, 64)
 	currency := f.Get("currency")
 	if err != nil || currency == "" {
@@ -334,16 +350,39 @@ func (s *Server) balanceTransaction(c *customer, f url.Values) (object, error) {
 	}
 	c.Currency = &currency
 	c.Balance += amount
-	return object{
-		"id": s.id(
-			"cbtxn",
-		),
-		objectField:          "customer_balance_transaction",
-		customerResourceName: c.ID,
-		"amount":             amount,
-		"currency":           f.Get("currency"),
-		"ending_balance":     c.Balance,
-	}, nil
+	t := &balanceTransaction{
+		ID: s.id("cbtxn"), Object: "customer_balance_transaction", Customer: c.ID,
+		Type: "adjustment", Amount: amount, Currency: currency,
+		Metadata: metadata(f, "metadata"), EndingBalance: c.Balance, Created: time.Now().Unix(),
+	}
+	if description := f.Get("description"); description != "" {
+		t.Description = &description
+	}
+	c.balanceTransactions = append([]*balanceTransaction{t}, c.balanceTransactions...)
+	return t, nil
+}
+
+// balanceTransactions lists a customer's transactions newest first, one page at a time.
+func balanceTransactions(c *customer, f url.Values) (resourceList[*balanceTransaction], error) {
+	data := c.balanceTransactions
+	if after := f.Get("starting_after"); after != "" {
+		index := slices.IndexFunc(data, func(t *balanceTransaction) bool { return t.ID == after })
+		if index < 0 {
+			return resourceList[*balanceTransaction]{}, requestError("No such customer balance transaction: " + after)
+		}
+		data = data[index+1:]
+	}
+	limit := 10
+	if value := f.Get("limit"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 1 || parsed > 100 {
+			return resourceList[*balanceTransaction]{}, requestError("Limit must be between 1 and 100")
+		}
+		limit = parsed
+	}
+	page := list(slices.Clone(data[:min(limit, len(data))]), "/v1/customers/"+c.ID+"/balance_transactions")
+	page.HasMore = len(data) > limit
+	return page, nil
 }
 
 func (s *Server) subscriptionResource(r *http.Request) (any, error) {
@@ -390,6 +429,13 @@ func (s *Server) createCheckout(f url.Values) (object, error) {
 		f.Get("line_items[0][quantity]") != "1" {
 		return nil, requestError("Checkout requires subscription mode, return URLs and one item")
 	}
+	if !slices.Contains([]string{"", "always", "if_required"}, f.Get("payment_method_collection")) {
+		return nil, requestError("Invalid payment_method_collection")
+	}
+	trialDays, err := trialPeriodDays(f.Get("subscription_data[trial_period_days]"))
+	if err != nil {
+		return nil, err
+	}
 	id := s.id("cs")
 	c := &checkout{
 		ID:            id,
@@ -399,7 +445,8 @@ func (s *Server) createCheckout(f url.Values) (object, error) {
 		PaymentMethodCollection: f.Get(
 			"payment_method_collection",
 		),
-		Metadata: metadata(f, "metadata"),
+		TrialPeriodDays: trialDays,
+		Metadata:        metadata(f, "metadata"),
 		SubscriptionMetadata: metadata(
 			f,
 			"subscription_data[metadata]",
@@ -497,46 +544,69 @@ func (s *Server) listEvents(f url.Values) resourceList[*event] {
 	return list(limited(data, f), "/v1/events")
 }
 
+// createSubscription bills the first period at once, or starts a free trial whose
+// zero-amount first invoice leaves the customer's credit for the first paid one.
 func (s *Server) createSubscription(
 	customerID, priceID string,
 	meta object,
 	behavior string,
+	trialDays int64,
 ) (*subscription, error) {
 	c, p := s.customers[customerID], s.prices[priceID]
 	if c == nil || p == nil {
 		return nil, requestError("Subscription requires an existing customer and price")
 	}
-	outstanding := c.Balance + p.Amount
-	if outstanding > 0 && c.InvoiceSettings.PaymentMethod == nil &&
-		behavior == "error_if_incomplete" {
-		return nil, requestError("Subscription requires a payment method or sufficient credit")
-	}
 	if c.Currency != nil && *c.Currency != p.Currency {
 		return nil, requestError("Subscription currency must match the customer's currency")
 	}
-	status := subscriptionActive
-	if outstanding > 0 && c.InvoiceSettings.PaymentMethod == nil {
-		status = "incomplete"
-	} else {
-		c.Balance = min(int64(0), outstanding)
+	now := time.Now()
+	end := periodEnd(p)
+	var status string
+	var trialStart, trialEnd *int64
+	if trialDays > 0 {
+		status, end = subscriptionTrialing, now.AddDate(0, 0, int(trialDays)).Unix()
+		start := now.Unix()
+		trialStart, trialEnd = &start, &end
 		c.Currency = &p.Currency
+	} else {
+		var err error
+		if status, err = chargeFirstPeriod(c, p, behavior); err != nil {
+			return nil, err
+		}
 	}
 	sub := &subscription{
-		ID:       s.id("sub"),
-		Object:   subscriptionResourceName,
-		Customer: customerID,
-		Status:   status,
-		Metadata: meta,
+		ID:         s.id("sub"),
+		Object:     subscriptionResourceName,
+		Customer:   customerID,
+		Status:     status,
+		Metadata:   meta,
+		TrialStart: trialStart,
+		TrialEnd:   trialEnd,
 		Items: list(
 			[]*subscriptionItem{{
 				ID: s.id("si"), Object: "subscription_item", Price: p, Quantity: 1,
-				PeriodStart: time.Now().Unix(), PeriodEnd: periodEnd(p),
+				PeriodStart: now.Unix(), PeriodEnd: end,
 			}},
 			"/v1/subscription_items",
 		),
 	}
 	s.subscriptions[sub.ID] = sub
 	return sub, nil
+}
+
+// chargeFirstPeriod spends credit on the first invoice, or leaves the subscription
+// incomplete when neither credit nor a payment method covers it.
+func chargeFirstPeriod(c *customer, p *price, behavior string) (string, error) {
+	outstanding := c.Balance + p.Amount
+	if outstanding <= 0 || c.InvoiceSettings.PaymentMethod != nil {
+		c.Balance = min(int64(0), outstanding)
+		c.Currency = &p.Currency
+		return subscriptionActive, nil
+	}
+	if behavior == "error_if_incomplete" {
+		return "", requestError("Subscription requires a payment method or sufficient credit")
+	}
+	return "incomplete", nil
 }
 
 func (s *Server) updateSubscription(sub *subscription, itemID, priceID string) error {
@@ -620,8 +690,7 @@ func (s *Server) hostedSession(r *http.Request) (hostedForm, *completion, int, e
 				Title:  "Subscribe",
 				Button: "Subscribe",
 				Cancel: session.CancelURL,
-				Card: c.Balance+session.Item.Price.Amount > 0 &&
-					c.InvoiceSettings.PaymentMethod == nil,
+				Card:   session.requiresCard(c),
 			}, nil, http.StatusOK, nil
 		}
 		done, err := s.completeCheckout(session, r.Form)
@@ -654,11 +723,15 @@ func (s *Server) completeCheckout(session *checkout, f url.Values) (*completion,
 		pm := "pm_card_visa"
 		c.InvoiceSettings.PaymentMethod = &pm
 	}
+	if session.requiresCard(c) {
+		return nil, requestError("Checkout requires a payment method")
+	}
 	sub, err := s.createSubscription(
 		c.ID,
 		session.Item.Price.ID,
 		session.SubscriptionMetadata,
 		"error_if_incomplete",
+		session.TrialPeriodDays,
 	)
 	if err != nil {
 		return nil, err
@@ -730,6 +803,27 @@ func (s *Server) deliver(ctx context.Context, payload []byte) error {
 		)
 	}
 	return nil
+}
+
+// requiresCard reports whether the hosted page must collect a card: always when the
+// session collects one, otherwise only when the first invoice is not fully covered.
+func (c *checkout) requiresCard(customer *customer) bool {
+	if customer.InvoiceSettings.PaymentMethod != nil {
+		return false
+	}
+	return c.PaymentMethodCollection == "always" ||
+		(c.TrialPeriodDays == 0 && customer.Balance+c.Item.Price.Amount > 0)
+}
+
+func trialPeriodDays(value string) (int64, error) {
+	if value == "" {
+		return 0, nil
+	}
+	days, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || days < 1 || days > 730 {
+		return 0, requestError("Trial period days must be between 1 and 730")
+	}
+	return days, nil
 }
 
 func limited[T any](data []T, f url.Values) []T {
