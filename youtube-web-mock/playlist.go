@@ -70,6 +70,8 @@ type PlaylistVideo struct {
 	// PostLive answers like a stream that ended moments ago, before YouTube
 	// processed its VOD: segmented media without a known byte length.
 	PostLive bool `json:"post_live,omitempty"`
+	// Captions are the video's caption tracks, which every player client lists.
+	Captions []CaptionTrack `json:"captions,omitempty"`
 }
 
 type videoDates struct {
