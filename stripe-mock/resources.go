@@ -4,6 +4,7 @@ import "time"
 
 const (
 	subscriptionActive        = "active"
+	subscriptionTrialing      = "trialing"
 	subscriptionCanceled      = "canceled"
 	subscriptionUpdateConfirm = "subscription_update_confirm"
 	completionRedirect        = "redirect"
@@ -56,6 +57,22 @@ type customer struct {
 	DefaultSource   any                          `json:"default_source"`
 	InvoiceSettings invoiceSettings              `json:"invoice_settings"`
 	Subscriptions   *resourceList[*subscription] `json:"subscriptions,omitempty"`
+	// Newest first, as Stripe lists them.
+	balanceTransactions []*balanceTransaction
+}
+
+type balanceTransaction struct {
+	ID            string  `json:"id"`
+	Object        string  `json:"object"`
+	Customer      string  `json:"customer"`
+	Type          string  `json:"type"`
+	Amount        int64   `json:"amount"`
+	Currency      string  `json:"currency"`
+	Description   *string `json:"description"`
+	Metadata      object  `json:"metadata"`
+	EndingBalance int64   `json:"ending_balance"`
+	Created       int64   `json:"created"`
+	Livemode      bool    `json:"livemode"`
 }
 
 type subscription struct {
@@ -68,6 +85,8 @@ type subscription struct {
 	PaymentMethod     any                             `json:"default_payment_method"`
 	DefaultSource     any                             `json:"default_source"`
 	CancelAtPeriodEnd bool                            `json:"cancel_at_period_end"`
+	TrialStart        *int64                          `json:"trial_start"`
+	TrialEnd          *int64                          `json:"trial_end"`
 	Items             resourceList[*subscriptionItem] `json:"items"`
 }
 
@@ -99,6 +118,7 @@ type checkout struct {
 	CustomerID              string
 	SubscriptionID          string
 	PaymentMethodCollection string
+	TrialPeriodDays         int64
 	Metadata                object
 	SubscriptionMetadata    object
 	ClientReferenceID       string
@@ -112,9 +132,12 @@ type checkout struct {
 }
 
 func (c *checkout) resource() object {
-	var sub any
+	var sub, trialDays any
 	if c.SubscriptionID != "" {
 		sub = c.SubscriptionID
+	}
+	if c.TrialPeriodDays > 0 {
+		trialDays = c.TrialPeriodDays
 	}
 	result := object{
 		"id": c.ID, "object": "checkout.session", "customer": c.CustomerID,
@@ -122,7 +145,9 @@ func (c *checkout) resource() object {
 		"payment_status": c.PaymentStatus, "payment_intent": nil, "subscription": sub,
 		"payment_method_collection": c.PaymentMethodCollection, "metadata": c.Metadata,
 		"subscription_metadata": c.SubscriptionMetadata, "client_reference_id": c.ClientReferenceID,
-		"success_url": c.SuccessURL, "cancel_url": c.CancelURL, "url": c.URL,
+		// Stripe does not return subscription_data; the fixture echoes it so tests can read the request.
+		"subscription_data": object{"trial_period_days": trialDays, "metadata": c.SubscriptionMetadata},
+		"success_url":       c.SuccessURL, "cancel_url": c.CancelURL, "url": c.URL,
 		"line_items": list([]checkoutItem{c.Item}, "/v1/checkout/sessions/"+c.ID+"/line_items"),
 	}
 	if c.Completion != nil {
