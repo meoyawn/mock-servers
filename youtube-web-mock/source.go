@@ -24,7 +24,7 @@ func (server *Server) sourceFixturePath(name string) (string, error) {
 		"source-video-keyframe-tail-360p.mp4",
 		"source-video-keyframe-late-360p.mp4",
 		"source-video-keyframe-5s-360p.mp4",
-		"source-video-busy-opening-360p.mp4",
+		"source-video-busy-opening-36p.mp4",
 		"source-video-1080p-short.mp4",
 		"source-video-4k-short.mp4",
 		"source-video-1440p-short.mp4",
