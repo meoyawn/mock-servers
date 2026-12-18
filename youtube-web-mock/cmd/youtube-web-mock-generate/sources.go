@@ -30,6 +30,9 @@ var (
 	// Two GOPs whose second IDR lands six seconds in.
 	keyframeTail = x264("high", "veryfast",
 		"-g", "1000", "-keyint_min", "1000", "-sc_threshold", "0", "-force_key_frames", "0,6")
+	// The second IDR lands seven seconds in, off the six-second segment grid.
+	keyframeLate = x264("high", "veryfast",
+		"-g", "1000", "-keyint_min", "1000", "-sc_threshold", "0", "-force_key_frames", "0,7")
 )
 
 func x264(profile, preset string, extra ...string) []string {
@@ -49,6 +52,7 @@ var sources = []source{
 	{"source-video-copy-720p.mp4", "color=c=black:size=1280x720:rate=25", silence("0.5"), 12, highProfile},
 	{"source-video-keyframe-tail.mp4", "color=c=black:size=1280x720:rate=25", silence("8"), 200, keyframeTail},
 	{"source-video-keyframe-tail-360p.mp4", "color=c=black:size=640x360:rate=5", silence("8"), 40, keyframeTail},
+	{"source-video-keyframe-late-360p.mp4", "color=c=black:size=640x360:rate=5", silence("8"), 40, keyframeLate},
 	{"source-video-1080p-short.mp4", "testsrc2=size=1920x1080:rate=30", tone("0.5"), 15, highProfile},
 	{"source-video-4k-short.mp4", "testsrc2=size=3840x2160:rate=15", tone("0.512"), 8, baselineProfile},
 	{"source-video-1440p-short.mp4", "testsrc2=size=2560x1440:rate=15", tone("0.512"), 8, baselineProfile},
