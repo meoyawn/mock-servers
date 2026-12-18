@@ -22,6 +22,8 @@ type source struct {
 const (
 	mapFlag    = "-map"
 	presetFlag = "-preset"
+	// The keyframe fixtures' black 360p picture at 5 fps.
+	keyframePicture = "color=c=black:size=640x360:rate=5"
 )
 
 var (
@@ -55,9 +57,9 @@ var sources = []source{
 	{"source-video-360p-short.mp4", "testsrc2=size=640x360:rate=30", tone("0.512"), 17, highProfile},
 	{"source-video-copy-720p.mp4", "color=c=black:size=1280x720:rate=25", silence("0.5"), 12, highProfile},
 	{"source-video-keyframe-tail.mp4", "color=c=black:size=1280x720:rate=25", silence("8"), 200, keyframeTail},
-	{"source-video-keyframe-tail-360p.mp4", "color=c=black:size=640x360:rate=5", silence("8"), 40, keyframeTail},
-	{"source-video-keyframe-late-360p.mp4", "color=c=black:size=640x360:rate=5", silence("8"), 40, keyframeLate},
-	{"source-video-keyframe-5s-360p.mp4", "color=c=black:size=640x360:rate=5", silence("12"), 60, keyframeFive},
+	{"source-video-keyframe-tail-360p.mp4", keyframePicture, silence("8"), 40, keyframeTail},
+	{"source-video-keyframe-late-360p.mp4", keyframePicture, silence("8"), 40, keyframeLate},
+	{"source-video-keyframe-5s-360p.mp4", keyframePicture, silence("12"), 60, keyframeFive},
 	{"source-video-1080p-short.mp4", "testsrc2=size=1920x1080:rate=30", tone("0.5"), 15, highProfile},
 	{"source-video-4k-short.mp4", "testsrc2=size=3840x2160:rate=15", tone("0.512"), 8, baselineProfile},
 	{"source-video-1440p-short.mp4", "testsrc2=size=2560x1440:rate=15", tone("0.512"), 8, baselineProfile},
