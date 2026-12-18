@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // FixtureManifest is the checked-in result of the explicit maintainer FFmpeg
@@ -28,6 +29,31 @@ type FixtureRecord struct {
 	ByteLength  int64           `json:"byte_length"`
 	ContentType string          `json:"content_type"`
 	Probe       json.RawMessage `json:"probe,omitempty"`
+}
+
+// verifiedFixtureDirectories holds every corpus this process has verified.
+// Nothing rewrites a corpus while a process serves it, so another mock over the
+// same directory reuses that proof instead of hashing and probing it again.
+var verifiedFixtureDirectories sync.Map
+
+// verifyFixturesOnce runs VerifyFixtures for the first mock over a directory.
+// A failed or cancelled verification is not remembered.
+func verifyFixturesOnce(ctx context.Context, directory string) error {
+	key, err := filepath.Abs(directory)
+	if err != nil {
+		return fmt.Errorf("resolve YouTube fixture directory: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(key); err == nil {
+		key = resolved
+	}
+	if _, ok := verifiedFixtureDirectories.Load(key); ok {
+		return nil
+	}
+	if err := VerifyFixtures(ctx, directory); err != nil {
+		return err
+	}
+	verifiedFixtureDirectories.Store(key, struct{}{})
+	return nil
 }
 
 // VerifyFixtures proves the committed corpus was neither omitted nor modified

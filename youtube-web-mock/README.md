@@ -21,7 +21,8 @@ across Git worktrees, so it re-encodes only when the generator changes. `test`
 depends on it.
 
 At startup the mock checks every manifest entry's SHA-256 and probes it with
-`ffprobe`, so a stale or partial corpus fails fast.
+`ffprobe`, so a stale or partial corpus fails fast. A process does this once per
+corpus directory: later mocks over the same directory reuse that check.
 
 ## Running
 

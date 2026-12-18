@@ -128,7 +128,7 @@ func Start(ctx context.Context, config Config) (*Server, error) {
 	if config.Address == "" || config.CAFile == "" || config.FixtureDirectory == "" {
 		return nil, errors.New("YouTube web mock requires address, CA file, and fixture directory")
 	}
-	if err := VerifyFixtures(ctx, config.FixtureDirectory); err != nil {
+	if err := verifyFixturesOnce(ctx, config.FixtureDirectory); err != nil {
 		return nil, err
 	}
 	certificate, caPEM, err := newCertificate()
