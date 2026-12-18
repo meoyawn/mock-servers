@@ -4,6 +4,7 @@ projects:
   duckfunnel-mock: duckfunnel-mock
   google-oauth-mock: google-oauth-mock
   podcast-host-mock: podcast-host-mock
+  podcasts-connect-mock: podcasts-connect-mock
   stripe-mock: stripe-mock
   turnstile-mock: turnstile-mock
   youtube-data-api-v3: youtube-data-api-v3
