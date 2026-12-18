@@ -8,15 +8,17 @@ Apple.
 ## Contract
 
 Every request carries `Authorization: Bearer <JWT>`: ES256, `kid` the Key ID,
-`iss` the Issuer ID, `aud` `podcastsconnect-v1` (unconfirmed by Apple), live
-for at most twenty minutes. A missing, foreign, expired or revoked key gets 401
+`iss` the Issuer ID, `aud` `podcastsconnect-v1`, live for at most twenty
+minutes, as Apple's live API accepts. A missing, foreign, expired or revoked key gets 401
 `NOT_AUTHORIZED`. A key reaches only its own account's shows.
 
-- `GET /v1/shows?filter[rssUrl]=…`: the account's shows at those feed URLs,
-  with `rssUrl` and `alternateAssetVideoEnabled`.
-- `GET /v1/shows/{id}`
-- `GET /v1/shows/{id}/episodes?filter[guid]=…` and
-  `GET /v1/shows/{id}/stagedAlternateAssets?filter[guid]=…`
+- `GET /v1/shows`: every show of the account, with `rssUrl` and
+  `alternateAssetVideoEnabled`. Like Apple's live API, it refuses
+  `filter[rssUrl]` (400), which Apple's spec lists.
+- `GET /v1/shows/{id}`: a show of the account; another account's is 404.
+- `GET /v1/shows/{id}/episodes` and `GET /v1/shows/{id}/stagedAlternateAssets`,
+  optionally `filter[guid]` with one GUID. Like Apple's, they refuse several
+  comma-separated GUIDs (400).
 - `POST /v1/stagedAlternateAssets`: one staged asset per GUID per show, and
   none for a GUID Apple already has an episode for (409). The asset is an
   `application/vnd.apple.mpegurl` `VIDEO` at an absolute URL (422 otherwise).
@@ -25,13 +27,16 @@ for at most twenty minutes. A missing, foreign, expired or revoked key gets 401
   `alternateAsset*` attributes together, or clears them all with `null`.
 
 Responses are JSON:API documents; errors are `{"errors":[{status, code,
-title, detail}]}`. Any other operation answers 404.
+title, detail}]}`. Lists return at most `limit` items (default 50, at most
+200) and, when more follow, `meta.paging.nextCursor`, which the next request
+passes as `cursor`. Any other operation answers 404.
 
 ## Test controls
 
 - `Account.AddShow(rssURL, videoEnabled)`: a show Apple lists.
 - `Account.Crawl(showID, guid)`: Apple meets the GUID in the feed for the first
   time; the episode it creates takes the asset staged for that GUID.
+- `Account.PageSize(size)`: lists return at most size items a page.
 - `Account.HoldStaging()`: holds the next `POST /v1/stagedAlternateAssets`
   until released, and reports when it arrives.
 - `Account.Revoke()`, `Account.Requests()`, `Account.Episode(id)`,

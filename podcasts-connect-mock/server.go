@@ -1,6 +1,6 @@
 // Package podcastsconnectmock serves the part of the Podcasts Connect API
 // (api.podcastsconnect.apple.com) that delivers HLS video for RSS episodes:
-// finding a show by its feed URL, staging an alternate asset for an episode's
+// listing a podcaster's shows, staging an alternate asset for an episode's
 // GUID before Apple crawls it, and setting or clearing the asset of an episode
 // Apple already has. Every request carries an ES256 JWT from a podcaster's
 // own API key; each key reaches only its own account's shows. It never
@@ -23,8 +23,7 @@ import (
 )
 
 const (
-	// Audience is the aud claim the mock accepts. Apple's sibling APIs name
-	// themselves "<service>-v1"; Podcasts Connect's own value is unconfirmed.
+	// Audience is the aud claim Podcasts Connect accepts.
 	Audience = "podcastsconnect-v1"
 	// HLSMimeType and VideoKind are the only alternate asset type and kind
 	// Apple accepts today.
@@ -45,6 +44,7 @@ const (
 	typeShows       = "shows"
 	typeStaged      = "stagedAlternateAssets"
 	codeInvalid     = "ENTITY_UNPROCESSABLE"
+	codeParameter   = "PARAMETER_ERROR.INVALID"
 )
 
 // Server holds every account's shows, episodes and staged assets.
@@ -66,6 +66,7 @@ type Account struct {
 	shows     map[string]*show
 	holds     []stagingHold
 	requests  []string
+	pageSize  int
 }
 
 type show struct {
@@ -150,7 +151,7 @@ func (server *Server) Account(issuerID, keyID string, publicKey *ecdsa.PublicKey
 	defer server.mu.Unlock()
 	account := &Account{
 		server: server, issuerID: issuerID, keyID: keyID, publicKey: publicKey,
-		shows: map[string]*show{},
+		shows: map[string]*show{}, pageSize: maxLimit,
 	}
 	server.accounts[keyID] = account
 	return account
@@ -159,6 +160,14 @@ func (server *Server) Account(issuerID, keyID string, publicKey *ecdsa.PublicKey
 func (server *Server) newID() string {
 	server.nextID++
 	return strconv.Itoa(server.nextID)
+}
+
+// PageSize makes the account's lists return at most size items a page, as
+// if Apple's page limit were smaller, so callers have to follow the cursor.
+func (account *Account) PageSize(size int) {
+	account.server.mu.Lock()
+	defer account.server.mu.Unlock()
+	account.pageSize = size
 }
 
 // AddShow adds a show Apple lists at rssURL, with video delivery on or off.
@@ -282,15 +291,18 @@ func (server *Server) authorized(next handler) http.HandlerFunc {
 	}
 }
 
+// listShows lists the account's shows. Apple filters them by nothing: it
+// refuses filter[rssUrl], which its own spec lists.
 func (server *Server) listShows(writer http.ResponseWriter, request *http.Request, account *Account) {
-	urls := filterValues(request.URL.Query(), "filter[rssUrl]")
-	shows := []any{}
-	for _, show := range sortedShows(account) {
-		if len(urls) == 0 || slices.Contains(urls, show.rssURL) {
-			shows = append(shows, show.resource())
-		}
+	if request.URL.Query().Has("filter[rssUrl]") {
+		writeError(writer, http.StatusBadRequest, codeParameter, "The parameter 'rssUrl' can not be used with this request")
+		return
 	}
-	writeCollection(writer, request, shows)
+	shows := []any{}
+	for _, show := range sortedByID(account.shows, func(found *show) string { return found.id }) {
+		shows = append(shows, show.resource())
+	}
+	writeCollection(writer, request, account, shows)
 }
 
 func (server *Server) getShow(writer http.ResponseWriter, request *http.Request, account *Account) {
@@ -308,14 +320,17 @@ func (server *Server) listEpisodes(writer http.ResponseWriter, request *http.Req
 		writeError(writer, http.StatusNotFound, "NOT_FOUND", "There is no show with this ID.")
 		return
 	}
-	guids := filterValues(request.URL.Query(), "filter[guid]")
+	guid, ok := guidFilter(writer, request)
+	if !ok {
+		return
+	}
 	episodes := []any{}
-	for _, found := range show.episodes {
-		if len(guids) == 0 || slices.Contains(guids, found.guid) {
+	for _, found := range sortedByID(show.episodes, func(found *episode) string { return found.id }) {
+		if guid == "" || found.guid == guid {
 			episodes = append(episodes, found.resource())
 		}
 	}
-	writeCollection(writer, request, episodes)
+	writeCollection(writer, request, account, episodes)
 }
 
 func (server *Server) listStaged(writer http.ResponseWriter, request *http.Request, account *Account) {
@@ -324,14 +339,36 @@ func (server *Server) listStaged(writer http.ResponseWriter, request *http.Reque
 		writeError(writer, http.StatusNotFound, "NOT_FOUND", "There is no show with this ID.")
 		return
 	}
-	guids := filterValues(request.URL.Query(), "filter[guid]")
+	guid, ok := guidFilter(writer, request)
+	if !ok {
+		return
+	}
 	staged := []any{}
-	for _, asset := range show.staged {
-		if len(guids) == 0 || slices.Contains(guids, asset.guid) {
+	for _, asset := range sortedByID(show.staged, func(asset *stagedAsset) string { return asset.id }) {
+		if guid == "" || asset.guid == guid {
 			staged = append(staged, asset.resource(show.id))
 		}
 	}
-	writeCollection(writer, request, staged)
+	writeCollection(writer, request, account, staged)
+}
+
+// guidFilter is the one GUID a list is filtered by; Apple refuses several.
+func guidFilter(writer http.ResponseWriter, request *http.Request) (string, bool) {
+	value := request.URL.Query().Get("filter[guid]")
+	if strings.Contains(value, ",") {
+		writeError(writer, http.StatusBadRequest, codeParameter, "guid contains more than one value")
+		return "", false
+	}
+	return value, true
+}
+
+func sortedByID[T any](items map[string]T, id func(T) string) []T {
+	sorted := make([]T, 0, len(items))
+	for _, item := range items {
+		sorted = append(sorted, item)
+	}
+	slices.SortFunc(sorted, func(a, b T) int { return strings.Compare(id(a), id(b)) })
+	return sorted
 }
 
 type stagedCreateRequest struct {
@@ -507,15 +544,6 @@ func (account *Account) episode(id string) *episode {
 	return nil
 }
 
-func sortedShows(account *Account) []*show {
-	shows := make([]*show, 0, len(account.shows))
-	for _, show := range account.shows {
-		shows = append(shows, show)
-	}
-	slices.SortFunc(shows, func(a, b *show) int { return strings.Compare(a.id, b.id) })
-	return shows
-}
-
 // assetAttributes applies the alternate asset attributes in a request to
 // current. The three fields are set together to an HLS video, or all cleared
 // with null.
@@ -572,18 +600,6 @@ func stringAttribute(attributes map[string]json.RawMessage, name string) (string
 	return value, nil
 }
 
-func filterValues(query url.Values, name string) []string {
-	values := []string{}
-	for _, value := range query[name] {
-		for part := range strings.SplitSeq(value, ",") {
-			if part != "" {
-				values = append(values, part)
-			}
-		}
-	}
-	return values
-}
-
 func decodeBody(writer http.ResponseWriter, request *http.Request, body any) bool {
 	decoder := json.NewDecoder(io.LimitReader(request.Body, maxRequestBytes))
 	if err := decoder.Decode(body); err != nil {
@@ -629,17 +645,34 @@ func withAsset(attributes map[string]any, asset alternateAsset) map[string]any {
 	return attributes
 }
 
-func writeCollection(writer http.ResponseWriter, request *http.Request, data []any) {
+// writeCollection writes one page of data. The cursor is opaque to callers;
+// here it is the offset of the page's first item.
+func writeCollection(writer http.ResponseWriter, request *http.Request, account *Account, data []any) {
+	query := request.URL.Query()
 	limit := defaultLimit
-	if parsed, err := strconv.Atoi(request.URL.Query().Get("limit")); err == nil && parsed > 0 {
+	if parsed, err := strconv.Atoi(query.Get("limit")); err == nil && parsed > 0 {
 		limit = min(parsed, maxLimit)
 	}
+	limit = min(limit, account.pageSize)
+	offset := 0
+	if cursor := query.Get("cursor"); cursor != "" {
+		parsed, err := strconv.Atoi(cursor)
+		if err != nil || parsed < 0 || parsed > len(data) {
+			writeError(writer, http.StatusBadRequest, codeParameter, "The cursor is not valid.")
+			return
+		}
+		offset = parsed
+	}
 	total := len(data)
-	data = data[:min(limit, total)]
+	end := min(offset+limit, total)
+	paging := map[string]any{"total": total, "limit": limit}
+	if end < total {
+		paging["nextCursor"] = strconv.Itoa(end)
+	}
 	writeJSON(writer, http.StatusOK, map[string]any{
-		fieldData: data,
+		fieldData: data[offset:end],
 		"links":   map[string]any{"self": request.URL.String()},
-		"meta":    map[string]any{"paging": map[string]any{"total": total, "limit": limit}},
+		"meta":    map[string]any{"paging": paging},
 	})
 }
 
