@@ -29,6 +29,7 @@ func (server *Server) sourceFixturePath(name string) (string, error) {
 		"source-video-short.mp4",
 		"source-video-square-short.mp4",
 		"source-video-portrait-short.mp4",
+		"source-video-ntsc-short.mp4",
 		"screen-short.mov":
 		return filepath.Join(filepath.Dir(server.fixtures), name), nil
 	case "youtube/fallback/1080.mp4":

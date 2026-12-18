@@ -59,6 +59,10 @@ var sources = []source{
 	{"source-video-short.mp4", "testsrc2=size=320x180:rate=24", tone("0.25"), 6, highProfile},
 	{"source-video-square-short.mp4", "testsrc2=size=360x360:rate=30", tone("0.512"), 15, baselineProfile},
 	{"source-video-portrait-short.mp4", "testsrc2=size=202x360:rate=30", tone("0.512"), 15, baselineProfile},
+	// 59 frames at 30000/1001 end at 1.969 s, in a two-second container set by
+	// its tone. A client encodes the container's 2 s as 60 frames, ending at
+	// 2.002 s: an HLS timeline a frame past the source's own duration.
+	{"source-video-ntsc-short.mp4", "testsrc2=size=640x360:rate=30000/1001", tone("2"), 59, highProfile},
 }
 
 func generateSources(ctx context.Context, output string) error {
