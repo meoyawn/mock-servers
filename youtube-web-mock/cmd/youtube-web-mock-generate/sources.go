@@ -39,7 +39,15 @@ var (
 	// it would make ten-second segments.
 	keyframeFive = x264("high", "veryfast",
 		"-g", "1000", "-keyint_min", "1000", "-sc_threshold", "0", "-force_key_frames", "0,5,10")
+	// One IDR, at the start: no keyframe lands on the six-second grid.
+	keyframeFirst = x264("high", "veryfast", "-g", "1000", "-keyint_min", "1000", "-sc_threshold", "0")
 )
+
+// A test pattern moves over black for 61 seconds, then black holds for 7: the
+// first minute is denser than the whole, as a talk that opens on slides is.
+const busyOpening = "color=c=black:size=640x360:rate=5:duration=61[bg];" +
+	"testsrc=size=160x120:rate=5[box];[bg][box]overlay=x=n*1.4:y=n*0.7:shortest=1[busy];" +
+	"color=c=black:size=640x360:rate=5:duration=7[still];[busy][still]concat"
 
 func x264(profile, preset string, extra ...string) []string {
 	return append([]string{"-profile:v", profile, presetFlag, preset}, extra...)
@@ -60,6 +68,7 @@ var sources = []source{
 	{"source-video-keyframe-tail-360p.mp4", keyframePicture, silence("8"), 40, keyframeTail},
 	{"source-video-keyframe-late-360p.mp4", keyframePicture, silence("8"), 40, keyframeLate},
 	{"source-video-keyframe-5s-360p.mp4", keyframePicture, silence("12"), 60, keyframeFive},
+	{"source-video-busy-opening-360p.mp4", busyOpening, silence("68"), 340, keyframeFirst},
 	{"source-video-1080p-short.mp4", "testsrc2=size=1920x1080:rate=30", tone("0.5"), 15, highProfile},
 	{"source-video-4k-short.mp4", "testsrc2=size=3840x2160:rate=15", tone("0.512"), 8, baselineProfile},
 	{"source-video-1440p-short.mp4", "testsrc2=size=2560x1440:rate=15", tone("0.512"), 8, baselineProfile},
