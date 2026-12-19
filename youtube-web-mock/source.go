@@ -65,15 +65,12 @@ func (server *Server) fixturePlayerResponse(
 	if err != nil {
 		return nil, err
 	}
-	// No shell; sourceFixturePath restricts path to the committed-media allowlist.
-	body, err := exec.CommandContext(ctx, "ffprobe", //nolint:gosec // Only allowlisted local fixture paths reach FFprobe.
-		"-v", "error", "-show_streams", "-show_format", "-of", "json", path).
-		Output()
+	info, err := os.Stat(path)
 	if err != nil {
-		return nil, fmt.Errorf("probe source fixture: %w", err)
+		return nil, err
 	}
-	var probe sourceProbe
-	if err := json.Unmarshal(body, &probe); err != nil {
+	probe, err := server.probeSource(ctx, path, info)
+	if err != nil {
 		return nil, err
 	}
 	duration, err := strconv.ParseFloat(probe.Format.Duration, 64)
@@ -82,10 +79,6 @@ func (server *Server) fixturePlayerResponse(
 	}
 	if duration <= 0 {
 		return nil, fmt.Errorf("source duration must be positive: %q", probe.Format.Duration)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
 	}
 	format := map[string]any{
 		"itag":             22,
@@ -113,6 +106,39 @@ func (server *Server) fixturePlayerResponse(
 		},
 		"streamingData": map[string]any{"formats": []map[string]any{format}},
 	}, nil
+}
+
+// sourceProbeKey names one source fixture's bytes: a regenerated file is
+// probed again.
+type sourceProbeKey struct {
+	path     string
+	size     int64
+	modified time.Time
+}
+
+// probeSource probes a source fixture once for every playlist that serves it:
+// each FFprobe is a process start, and a suite configures the same few
+// sources for dozens of playlists.
+func (server *Server) probeSource(ctx context.Context, path string, info os.FileInfo) (sourceProbe, error) {
+	key := sourceProbeKey{path: path, size: info.Size(), modified: info.ModTime()}
+	if cached, ok := server.sourceProbes.Load(key); ok {
+		if probe, ok := cached.(sourceProbe); ok {
+			return probe, nil
+		}
+	}
+	// No shell; sourceFixturePath restricts path to the committed-media allowlist.
+	body, err := exec.CommandContext(ctx, "ffprobe", //nolint:gosec // Only allowlisted local fixture paths reach FFprobe.
+		"-v", "error", "-show_streams", "-show_format", "-of", "json", path).
+		Output()
+	if err != nil {
+		return sourceProbe{}, fmt.Errorf("probe source fixture: %w", err)
+	}
+	var probe sourceProbe
+	if err := json.Unmarshal(body, &probe); err != nil {
+		return sourceProbe{}, err
+	}
+	server.sourceProbes.Store(key, probe)
+	return probe, nil
 }
 
 type sourceProbe struct {

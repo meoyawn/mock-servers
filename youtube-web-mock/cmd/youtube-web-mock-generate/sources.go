@@ -71,8 +71,10 @@ var sources = []source{
 	{"source-video-keyframe-5s-360p.mp4", keyframePicture, silence("12"), 60, keyframeFive},
 	{"source-video-busy-opening-36p.mp4", busyOpening, silence("68"), 340, keyframeFirst},
 	{"source-video-1080p-short.mp4", "testsrc2=size=1920x1080:rate=30", tone("0.5"), 15, highProfile},
-	{"source-video-4k-short.mp4", "testsrc2=size=3840x2160:rate=15", tone("0.512"), 8, baselineProfile},
-	{"source-video-1440p-short.mp4", "testsrc2=size=2560x1440:rate=15", tone("0.512"), 8, baselineProfile},
+	// Four still frames: these rows prove the 4K and 1440p ladders, and each
+	// moving frame at that size costs every consumer a decode and four encodes.
+	{"source-video-4k-short.mp4", "color=c=black:size=3840x2160:rate=15", tone("0.256"), 4, baselineProfile},
+	{"source-video-1440p-short.mp4", "color=c=black:size=2560x1440:rate=15", tone("0.256"), 4, baselineProfile},
 	{"source-video-short.mp4", "testsrc2=size=320x180:rate=24", tone("0.25"), 6, highProfile},
 	{"source-video-square-short.mp4", "testsrc2=size=360x360:rate=30", tone("0.512"), 15, baselineProfile},
 	{"source-video-portrait-short.mp4", "testsrc2=size=202x360:rate=30", tone("0.512"), 15, baselineProfile},

@@ -120,6 +120,8 @@ type Server struct {
 	videoChapters           map[string]videoChapters
 	cloneIdentifierPlayer   bool
 	playerScript            string
+	// sourceProbes holds each source fixture's probe by sourceProbeKey.
+	sourceProbes sync.Map
 }
 
 // Start creates a generated CA and a strict local proxy. CAFile is consumed by
