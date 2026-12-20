@@ -86,6 +86,10 @@ type PlaylistVideo struct {
 	// lists both, the creator's first.
 	Chapters     []Chapter `json:"chapters,omitempty"`
 	AutoChapters []Chapter `json:"auto_chapters,omitempty"`
+	// WatchPageBlocked answers its watch page with Google's 403 page for
+	// automated queries, as YouTube does once it takes a computer's requests
+	// for automated ones.
+	WatchPageBlocked bool `json:"watch_page_blocked,omitempty"`
 }
 
 type videoDates struct {
