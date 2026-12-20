@@ -49,8 +49,12 @@ type PlaylistVideo struct {
 	MobileMediaProbeForbidden bool           `json:"mobile_media_probe_forbidden,omitempty"`
 	EmbeddedMediaForbidden    bool           `json:"embedded_media_forbidden,omitempty"`
 	NativeMediaForbidden      bool           `json:"native_media_forbidden,omitempty"`
-	NativePlaybackUnavailable bool           `json:"native_playback_unavailable,omitempty"`
-	LoginRequired             bool           `json:"login_required,omitempty"`
+	// MediaPaddingBytes lengthens each of its MP4 media files with a free box
+	// that long, which players skip, so that downloading one takes several
+	// ranges, as a long video's does.
+	MediaPaddingBytes         uint32 `json:"media_padding_bytes,omitempty"`
+	NativePlaybackUnavailable bool   `json:"native_playback_unavailable,omitempty"`
+	LoginRequired             bool   `json:"login_required,omitempty"`
 	// FirstVisitorBotChecked bot-checks the first visitor to ask for it, each
 	// time they ask, and no other: a session YouTube has taken against.
 	FirstVisitorBotChecked bool `json:"first_visitor_bot_checked,omitempty"`
@@ -157,11 +161,7 @@ func (server *Server) configurePlaylist(writer http.ResponseWriter, request *htt
 			server.mobileSABR[video.ID] = video.MobileSABR
 			server.embeddingDisabled[video.ID] = video.EmbeddingDisabled
 			server.configureLogin(video)
-			server.forbiddenMedia[video.ID] = video.MediaForbidden
-			server.refusedAudioVariants[video.ID] = video.RefusedAudioVariant
-			server.mobileForbiddenProbes[video.ID] = video.MobileMediaProbeForbidden
-			server.embeddedForbiddenMedia[video.ID] = video.EmbeddedMediaForbidden
-			server.nativeForbiddenMedia[video.ID] = video.NativeMediaForbidden
+			server.configureMedia(video)
 			server.nativeUnavailableVideos[video.ID] = video.NativePlaybackUnavailable
 			server.cookieSessions[video.ID] = video.CookieSession
 			server.playerDisconnects[video.ID] = video.PlayerDisconnect
@@ -172,6 +172,20 @@ func (server *Server) configurePlaylist(writer http.ResponseWriter, request *htt
 	}
 	server.mu.Unlock()
 	writer.WriteHeader(http.StatusNoContent)
+}
+
+// configureMedia sets which of the video's media downloads YouTube refuses,
+// and how much longer its media files are than the fixtures.
+func (server *Server) configureMedia(video PlaylistVideo) {
+	server.forbiddenMedia[video.ID] = video.MediaForbidden
+	server.refusedAudioVariants[video.ID] = video.RefusedAudioVariant
+	server.mobileForbiddenProbes[video.ID] = video.MobileMediaProbeForbidden
+	server.embeddedForbiddenMedia[video.ID] = video.EmbeddedMediaForbidden
+	server.nativeForbiddenMedia[video.ID] = video.NativeMediaForbidden
+	if server.mediaPadding == nil {
+		server.mediaPadding = make(map[string]uint32)
+	}
+	server.mediaPadding[video.ID] = video.MediaPaddingBytes
 }
 
 // configureLogin sets who the video wants signed in: everyone, or the first
@@ -204,7 +218,10 @@ func (server *Server) servePlaylist(writer io.Writer, request *http.Request) {
 		writeProxyResponse(writer, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Each page is also recorded under its gate's name, id:page, so a test
+	// can tell a first page from the ones listing goes on to.
 	server.recordFor(id, request)
+	server.recordFor(fmt.Sprintf("%s:%d", id, page), request)
 	server.waitForGate(fmt.Sprintf("%s:%d", id, page))
 	server.mu.Lock()
 	fixture, found := server.playlists[id]
@@ -305,9 +322,7 @@ func playlistInitialResponse(fixture PlaylistFixture, entries []map[string]any,
 			},
 		},
 	}
-	if fixture.ArtworkURL != "" || fixture.Owner != nil {
-		response["sidebar"] = playlistSidebar(fixture, title)
-	}
+	response["sidebar"] = playlistSidebar(fixture, title)
 	if fixture.ItemSection {
 		response["contents"] = playlistSectionContents(entries, id)
 	}
@@ -617,6 +632,15 @@ func playlistMenu(video PlaylistVideo) map[string]any {
 	}}
 }
 
+// videoCount is how many videos the playlist's sidebar says it holds.
+func (fixture PlaylistFixture) videoCount() int {
+	count := fixture.HiddenVideos
+	for _, page := range fixture.Pages {
+		count += len(page)
+	}
+	return count
+}
+
 //nolint:goconst,mnd // Independent provider response contracts keep their wire keys and fixture values literal.
 func playlistSidebar(fixture PlaylistFixture, title string) map[string]any {
 	thumbnails := []any{}
@@ -629,7 +653,11 @@ func playlistSidebar(fixture PlaylistFixture, title string) map[string]any {
 	}
 	items := []any{
 		map[string]any{"playlistSidebarPrimaryInfoRenderer": map[string]any{
-			"stats": []any{},
+			// Like YouTube's, the count takes in videos it hides.
+			"stats": []any{map[string]any{"runs": []any{
+				map[string]string{"text": strconv.Itoa(fixture.videoCount())},
+				map[string]string{"text": " videos"},
+			}}},
 			"title": map[string]string{"simpleText": title},
 			"thumbnailRenderer": map[string]any{
 				"playlistCustomThumbnailRenderer": map[string]any{

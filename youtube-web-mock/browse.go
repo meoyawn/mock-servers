@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 const (
-	browsePath = "/youtubei/v1/browse"
+	browsePath       = "/youtubei/v1/browse"
+	secondsPerMinute = 60
 	// channelTabSeparator keeps a tab's params apart from its channel's ID.
 	channelTabSeparator = "/"
 )
@@ -293,11 +295,25 @@ func (server *Server) shortsPlaylist(id string) (map[string]any, bool) {
 // its captions, and its live lifecycle. The caller holds server.mu.
 func (server *Server) configureDetails(video PlaylistVideo) {
 	server.videoDetails[video.ID] = videoDetails{
-		owner: video.Owner, live: video.Live, upcoming: video.Upcoming, description: video.Description,
+		owner: video.Owner, live: video.Live, upcoming: video.Upcoming, description: video.playerDescription(),
 	}
 	server.configureCaptions(video)
 	server.configureChapters(video)
 	server.configureLiveState(video)
+}
+
+// playerDescription is the video's description as its player gives it: the
+// creator's chapters are its timestamped lines.
+func (video PlaylistVideo) playerDescription() string {
+	lines := []string{}
+	if video.Description != "" {
+		lines = append(lines, video.Description)
+	}
+	for _, chapter := range video.Chapters {
+		seconds := chapter.StartMs / int64(time.Second/time.Millisecond)
+		lines = append(lines, fmt.Sprintf("%d:%02d %s", seconds/secondsPerMinute, seconds%secondsPerMinute, chapter.Title))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // describe adds a video's channel, how long ago it came out, and that it's

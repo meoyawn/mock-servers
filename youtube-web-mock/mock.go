@@ -88,7 +88,7 @@ type Server struct {
 	videoDetails        map[string]videoDetails
 	searches            map[string]SearchFixture
 	videoDates          map[string]videoDates
-	failedRanges        map[string]int64
+	failedRanges        map[string]rangeFailure
 	mediaWindows        map[string]chan int64
 	unavailableVideos   map[string]bool
 	playbackSubreasons  map[string]string
@@ -106,6 +106,7 @@ type Server struct {
 	mobileForbiddenProbes   map[string]bool
 	embeddedForbiddenMedia  map[string]bool
 	nativeForbiddenMedia    map[string]bool
+	mediaPadding            map[string]uint32
 	nativeUnavailableVideos map[string]bool
 	cookieSessions          map[string]*CookieSession
 	playerDisconnects       map[string]bool
@@ -987,23 +988,17 @@ func (server *Server) serveMedia(writer io.Writer, request *http.Request) {
 func (server *Server) serveMediaContent(writer io.Writer, request *http.Request,
 	file *os.File, name, context string, size int64,
 ) {
+	content, size := server.paddedMedia(file, name, context, size)
 	start, end, partial, err := byteRange(request.Header.Get("Range"), size)
 	if err != nil {
 		writeProxyResponse(writer, http.StatusRequestedRangeNotSatisfiable, "invalid range")
 		return
 	}
-	server.mu.Lock()
-	failedStart, fail := server.failedRanges[context]
-	fail = fail && start == failedStart
-	if fail {
-		delete(server.failedRanges, context)
-	}
-	server.mu.Unlock()
-	if fail {
+	if server.interrupts(context, name, start, end) {
 		writeProxyResponse(writer, http.StatusServiceUnavailable, "injected interrupted range")
 		return
 	}
-	if _, err := file.Seek(start, io.SeekStart); err != nil {
+	if _, err := content.Seek(start, io.SeekStart); err != nil {
 		writeProxyResponse(writer, http.StatusInternalServerError, "seek fixture")
 		return
 	}
@@ -1037,10 +1032,10 @@ func (server *Server) serveMediaContent(writer io.Writer, request *http.Request,
 	}
 	_, _ = fmt.Fprintf(writer, "HTTP/1.1 %d %s\r\n%s\r\n", status, http.StatusText(status), headers)
 	if start == 0 && end-start > 1 {
-		server.copyMediaWindows(writer, file, end-start, context)
+		server.copyMediaWindows(writer, content, end-start, context)
 		return
 	}
-	_, _ = io.CopyN(writer, file, end-start)
+	_, _ = io.CopyN(writer, content, end-start)
 }
 
 func fixtureContentType(name string) string {
