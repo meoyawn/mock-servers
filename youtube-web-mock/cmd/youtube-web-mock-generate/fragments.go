@@ -31,26 +31,34 @@ const (
 var audioShapes = []struct {
 	path, change string
 	shape        func(number int, moof []byte) []byte
+	// trailing is how many zero bytes follow the last box.
+	trailing int
 }{
 	{
-		"audio/rounded-fragment-times.mp4",
-		"its second fragment's time rounded up a tick, where the samples before it end a tick earlier",
-		fragmentLater(dashAudioMiddle, 1),
+		path:   "audio/rounded-fragment-times.mp4",
+		change: "its second fragment's time rounded up a tick, where the samples before it end a tick earlier",
+		shape:  fragmentLater(dashAudioMiddle, 1),
 	},
 	{
-		"audio/fragment-gap.mp4",
-		"its third fragment half a second later",
-		fragmentLater(dashAudioSegments, dashAudioHalfASec),
+		path:   "audio/fragment-gap.mp4",
+		change: "its third fragment half a second later",
+		shape:  fragmentLater(dashAudioSegments, dashAudioHalfASec),
 	},
 	{
-		"audio/fragment-overlap.mp4",
-		"its second fragment a sample earlier, in the first one's samples",
-		fragmentLater(dashAudioMiddle, -dashAudioSample),
+		path:   "audio/fragment-overlap.mp4",
+		change: "its second fragment a sample earlier, in the first one's samples",
+		shape:  fragmentLater(dashAudioMiddle, -dashAudioSample),
 	},
 	{
-		"audio/unfamiliar-boxes.mp4",
-		"a sample group in each track fragment and a uuid box after it",
-		func(_ int, moof []byte) []byte { return withBoxes(moof) },
+		path:   "audio/unfamiliar-boxes.mp4",
+		change: "a sample group in each track fragment and a uuid box after it",
+		shape:  func(_ int, moof []byte) []byte { return withBoxes(moof) },
+	},
+	{
+		path:     "audio/trailing-bytes.mp4",
+		change:   "a few zero bytes after its last box, fewer than a box's header",
+		shape:    func(_ int, moof []byte) []byte { return moof },
+		trailing: mp4TypeBytes,
 	},
 }
 
@@ -71,6 +79,7 @@ func generateAudioShapes(_ context.Context, output string, commands map[string][
 		if err != nil {
 			return fmt.Errorf("shape %s: %w", audio.path, err)
 		}
+		shaped = append(shaped, make([]byte, audio.trailing)...)
 		if err := root.WriteFile(audio.path, shaped, fixtureFileMode); err != nil {
 			return err
 		}

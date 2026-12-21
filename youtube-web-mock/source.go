@@ -48,6 +48,7 @@ var audioFixtures = []string{
 	"audio/fragment-gap.mp4",
 	"audio/fragment-overlap.mp4",
 	"audio/unfamiliar-boxes.mp4",
+	"audio/trailing-bytes.mp4",
 }
 
 // Metadata is obtained from the same bytes served by the downloader. Test

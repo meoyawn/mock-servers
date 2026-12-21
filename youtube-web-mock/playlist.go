@@ -24,31 +24,33 @@ type CookieSession struct {
 
 // PlaylistVideo models visible and unavailable entries independently of absence.
 type PlaylistVideo struct {
-	ID                        string         `json:"id"`
-	MediaFixture              string         `json:"media_fixture,omitempty"`
-	Title                     string         `json:"title,omitempty"`
-	ThumbnailURL              string         `json:"thumbnail_url,omitempty"`
-	PublishedAt               string         `json:"published_at,omitempty"`
-	UploadedAt                string         `json:"uploaded_at,omitempty"`
-	CookieSession             *CookieSession `json:"cookie_session,omitempty"`
-	DurationSeconds           *int64         `json:"duration_seconds,omitempty"`
-	Unavailable               bool           `json:"unavailable,omitempty"`
-	Malformed                 bool           `json:"malformed,omitempty"`
-	Lockup                    bool           `json:"lockup,omitempty"`
-	ToggleableMenu            bool           `json:"toggleable_menu,omitempty"`
-	UnknownMenu               bool           `json:"unknown_menu,omitempty"`
-	MalformedMenu             bool           `json:"malformed_menu,omitempty"`
-	UnknownItem               bool           `json:"unknown_item,omitempty"`
-	EmptyNode                 bool           `json:"empty_node,omitempty"`
-	MissingTitle              bool           `json:"missing_title,omitempty"`
-	Hidden                    bool           `json:"hidden,omitempty"`
-	PlaybackUnavailable       bool           `json:"playback_unavailable,omitempty"`
-	PlaybackSubreason         string         `json:"playback_subreason,omitempty"`
-	MediaForbidden            bool           `json:"media_forbidden,omitempty"`
-	RefusedAudioVariant       bool           `json:"refused_audio_variant,omitempty"`
-	MobileMediaProbeForbidden bool           `json:"mobile_media_probe_forbidden,omitempty"`
-	EmbeddedMediaForbidden    bool           `json:"embedded_media_forbidden,omitempty"`
-	NativeMediaForbidden      bool           `json:"native_media_forbidden,omitempty"`
+	ID              string         `json:"id"`
+	MediaFixture    string         `json:"media_fixture,omitempty"`
+	Title           string         `json:"title,omitempty"`
+	ThumbnailURL    string         `json:"thumbnail_url,omitempty"`
+	PublishedAt     string         `json:"published_at,omitempty"`
+	UploadedAt      string         `json:"uploaded_at,omitempty"`
+	CookieSession   *CookieSession `json:"cookie_session,omitempty"`
+	DurationSeconds *int64         `json:"duration_seconds,omitempty"`
+	Unavailable     bool           `json:"unavailable,omitempty"`
+	Malformed       bool           `json:"malformed,omitempty"`
+	Lockup          bool           `json:"lockup,omitempty"`
+	ToggleableMenu  bool           `json:"toggleable_menu,omitempty"`
+	UnknownMenu     bool           `json:"unknown_menu,omitempty"`
+	MalformedMenu   bool           `json:"malformed_menu,omitempty"`
+	UnknownItem     bool           `json:"unknown_item,omitempty"`
+	// Message is YouTube's word in place of videos, as it says an emptied playlist has none.
+	Message                   bool   `json:"message,omitempty"`
+	EmptyNode                 bool   `json:"empty_node,omitempty"`
+	MissingTitle              bool   `json:"missing_title,omitempty"`
+	Hidden                    bool   `json:"hidden,omitempty"`
+	PlaybackUnavailable       bool   `json:"playback_unavailable,omitempty"`
+	PlaybackSubreason         string `json:"playback_subreason,omitempty"`
+	MediaForbidden            bool   `json:"media_forbidden,omitempty"`
+	RefusedAudioVariant       bool   `json:"refused_audio_variant,omitempty"`
+	MobileMediaProbeForbidden bool   `json:"mobile_media_probe_forbidden,omitempty"`
+	EmbeddedMediaForbidden    bool   `json:"embedded_media_forbidden,omitempty"`
+	NativeMediaForbidden      bool   `json:"native_media_forbidden,omitempty"`
 	// MediaPaddingBytes lengthens each of its MP4 media files with a free box
 	// that long, which players skip, so that downloading one takes several
 	// ranges, as a long video's does.
@@ -411,13 +413,28 @@ func playlistEntries(videos []PlaylistVideo, titlePrefix string, showUnavailable
 	return entries
 }
 
+// playlistOther is what the playlist lists in place of video, if anything.
+//
+//nolint:goconst // Independent provider response contracts keep their wire keys literal.
+func playlistOther(video PlaylistVideo) map[string]any {
+	switch {
+	case video.EmptyNode:
+		return map[string]any{}
+	case video.UnknownItem:
+		return map[string]any{"unrecognizedPlaylistItemRenderer": map[string]any{"videoId": video.ID}}
+	case video.Message:
+		return map[string]any{"messageRenderer": map[string]any{
+			"text": map[string]any{"simpleText": "This playlist has no videos."},
+		}}
+	default:
+		return nil
+	}
+}
+
 //nolint:goconst,mnd // Independent provider response contracts keep their wire keys and fixture values literal.
 func playlistEntry(video PlaylistVideo, titlePrefix string) map[string]any {
-	if video.EmptyNode {
-		return map[string]any{}
-	}
-	if video.UnknownItem {
-		return map[string]any{"unrecognizedPlaylistItemRenderer": map[string]any{"videoId": video.ID}}
+	if entry := playlistOther(video); entry != nil {
+		return entry
 	}
 	title := "Local video " + video.ID
 	if titlePrefix != "" {
