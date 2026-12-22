@@ -37,8 +37,9 @@ const automatedQueriesPage = `<html><head><title>Sorry...</title></head><body>` 
 // serveVideoWatchNext answers a video's watch page the way YouTube's next
 // endpoint does: its player bar's markers carry the creator's chapters
 // (DESCRIPTION_CHAPTERS) and YouTube's own (AUTO_CHAPTERS). A video without
-// chapters has no player bar. A blocked video's watch page is Google's page
-// for automated queries.
+// chapters has no player bar. Both columns of the page are there, empty:
+// YouTube.js reads the player bar only of a page that has them. A blocked
+// video's watch page is Google's page for automated queries.
 //
 //nolint:goconst // Independent provider response contracts keep their wire keys literal.
 func (server *Server) serveVideoWatchNext(writer io.Writer, request *http.Request, videoID string) {
@@ -76,7 +77,15 @@ func (server *Server) serveVideoWatchNext(writer io.Writer, request *http.Reques
 			"key": marker.key, "value": map[string]any{"chapters": renderers},
 		})
 	}
-	response := map[string]any{"responseContext": map[string]any{}}
+	response := map[string]any{
+		"responseContext": map[string]any{},
+		"contents": map[string]any{"twoColumnWatchNextResults": map[string]any{
+			"results": map[string]any{"results": map[string]any{"contents": []any{}}},
+			"secondaryResults": map[string]any{
+				"secondaryResults": map[string]any{"results": []any{}},
+			},
+		}},
+	}
 	if len(markers) > 0 {
 		response["playerOverlays"] = map[string]any{"playerOverlayRenderer": map[string]any{
 			"decoratedPlayerBarRenderer": map[string]any{"decoratedPlayerBarRenderer": map[string]any{
