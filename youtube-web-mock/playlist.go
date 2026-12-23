@@ -40,14 +40,18 @@ type PlaylistVideo struct {
 	MalformedMenu   bool           `json:"malformed_menu,omitempty"`
 	UnknownItem     bool           `json:"unknown_item,omitempty"`
 	// Message is YouTube's word in place of videos, as it says an emptied playlist has none.
-	Message                   bool   `json:"message,omitempty"`
-	EmptyNode                 bool   `json:"empty_node,omitempty"`
-	MissingTitle              bool   `json:"missing_title,omitempty"`
-	Hidden                    bool   `json:"hidden,omitempty"`
-	PlaybackUnavailable       bool   `json:"playback_unavailable,omitempty"`
-	PlaybackSubreason         string `json:"playback_subreason,omitempty"`
-	MediaForbidden            bool   `json:"media_forbidden,omitempty"`
-	RefusedAudioVariant       bool   `json:"refused_audio_variant,omitempty"`
+	Message             bool   `json:"message,omitempty"`
+	EmptyNode           bool   `json:"empty_node,omitempty"`
+	MissingTitle        bool   `json:"missing_title,omitempty"`
+	Hidden              bool   `json:"hidden,omitempty"`
+	PlaybackUnavailable bool   `json:"playback_unavailable,omitempty"`
+	PlaybackSubreason   string `json:"playback_subreason,omitempty"`
+	MediaForbidden      bool   `json:"media_forbidden,omitempty"`
+	RefusedAudioVariant bool   `json:"refused_audio_variant,omitempty"`
+	// Refused720p refuses the downloads of a DASH video's 720p picture.
+	// Fixture720p serves another fixture as that picture.
+	Refused720p               bool   `json:"refused_720p,omitempty"`
+	Fixture720p               string `json:"fixture_720p,omitempty"`
 	MobileMediaProbeForbidden bool   `json:"mobile_media_probe_forbidden,omitempty"`
 	EmbeddedMediaForbidden    bool   `json:"embedded_media_forbidden,omitempty"`
 	NativeMediaForbidden      bool   `json:"native_media_forbidden,omitempty"`
@@ -189,6 +193,10 @@ func (server *Server) configurePlaylist(writer http.ResponseWriter, request *htt
 func (server *Server) configureMedia(video PlaylistVideo) {
 	server.forbiddenMedia[video.ID] = video.MediaForbidden
 	server.refusedAudioVariants[video.ID] = video.RefusedAudioVariant
+	if server.videos720p == nil {
+		server.videos720p = make(map[string]PlaylistVideo)
+	}
+	server.videos720p[video.ID] = video
 	server.mobileForbiddenProbes[video.ID] = video.MobileMediaProbeForbidden
 	server.embeddedForbiddenMedia[video.ID] = video.EmbeddedMediaForbidden
 	server.nativeForbiddenMedia[video.ID] = video.NativeMediaForbidden

@@ -103,6 +103,7 @@ type Server struct {
 	visitors                int
 	forbiddenMedia          map[string]bool
 	refusedAudioVariants    map[string]bool
+	videos720p              map[string]PlaylistVideo
 	mobileForbiddenProbes   map[string]bool
 	embeddedForbiddenMedia  map[string]bool
 	nativeForbiddenMedia    map[string]bool
@@ -550,6 +551,7 @@ func (server *Server) rawPlayerResponse(videoID string) map[string]any {
 	sabr := server.sabrVideos[videoID]
 	loginRequired := server.loginRequiredVideos[videoID]
 	refusedAudioVariant := server.refusedAudioVariants[videoID]
+	fixture720p := server.videos720p[videoID].Fixture720p
 	fixturePlayer := server.fixturePlayers[videoID]
 	rateLimited := server.rateLimitedVideos[videoID]
 	liveOffline := server.liveOfflineVideos[videoID]
@@ -577,6 +579,11 @@ func (server *Server) rawPlayerResponse(videoID string) map[string]any {
 	}
 	if refusedAudioVariant {
 		return refusedAudioVariantPlayerResponse(videoID)
+	}
+	if fixture720p != "" {
+		formats := dashFormats(videoID)
+		formats[0]["url"] = fixtureURL(fixture720p, videoID)
+		return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": formats})
 	}
 	return selectedPlayerResponse(videoID, sabr)
 }
@@ -821,7 +828,6 @@ func dashFormats(videoID string) []map[string]any {
 	}
 }
 
-//nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
 func dashPlayerResponse(videoID string) map[string]any {
 	return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": dashFormats(videoID)})
 }
@@ -949,7 +955,7 @@ func (server *Server) serveMedia(writer io.Writer, request *http.Request) {
 		writeProxyResponse(writer, http.StatusForbidden, "YouTube DASH media HEAD is forbidden")
 		return
 	}
-	if reason, forbidden := server.mediaForbidden(request, context); forbidden {
+	if reason, refused := server.mediaRefused(request, context); refused {
 		writeProxyResponse(writer, http.StatusForbidden, reason)
 		return
 	}
@@ -1832,6 +1838,16 @@ func mediaFixtureReference(request *http.Request) (string, string) {
 		}
 	}
 	return name, context
+}
+
+func (server *Server) mediaRefused(request *http.Request, context string) (string, bool) {
+	server.mu.Lock()
+	refused720p := server.videos720p[context].Refused720p
+	server.mu.Unlock()
+	if refused720p && strings.Contains(request.URL.Query().Get("fixture"), "--dash-range/720/") {
+		return "Video unavailable", true
+	}
+	return server.mediaForbidden(request, context)
 }
 
 func (server *Server) mediaForbidden(request *http.Request, context string) (string, bool) {
