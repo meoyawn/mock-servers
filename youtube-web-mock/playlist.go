@@ -49,12 +49,14 @@ type PlaylistVideo struct {
 	MediaForbidden      bool   `json:"media_forbidden,omitempty"`
 	RefusedAudioVariant bool   `json:"refused_audio_variant,omitempty"`
 	// Refused720p refuses the downloads of a DASH video's 720p picture.
-	// Fixture720p serves another fixture as that picture.
-	Refused720p               bool   `json:"refused_720p,omitempty"`
-	Fixture720p               string `json:"fixture_720p,omitempty"`
-	MobileMediaProbeForbidden bool   `json:"mobile_media_probe_forbidden,omitempty"`
-	EmbeddedMediaForbidden    bool   `json:"embedded_media_forbidden,omitempty"`
-	NativeMediaForbidden      bool   `json:"native_media_forbidden,omitempty"`
+	// Fixture720p serves another fixture as that picture. DASHPictures are its
+	// two pictures, the smaller first, in place of 1280x720 and 1920x1080.
+	Refused720p               bool     `json:"refused_720p,omitempty"`
+	Fixture720p               string   `json:"fixture_720p,omitempty"`
+	DASHPictures              [][2]int `json:"dash_pictures,omitempty"`
+	MobileMediaProbeForbidden bool     `json:"mobile_media_probe_forbidden,omitempty"`
+	EmbeddedMediaForbidden    bool     `json:"embedded_media_forbidden,omitempty"`
+	NativeMediaForbidden      bool     `json:"native_media_forbidden,omitempty"`
 	// MediaPaddingBytes lengthens each of its MP4 media files with a free box
 	// that long, which players skip, so that downloading one takes several
 	// ranges, as a long video's does.

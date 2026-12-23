@@ -552,6 +552,7 @@ func (server *Server) rawPlayerResponse(videoID string) map[string]any {
 	loginRequired := server.loginRequiredVideos[videoID]
 	refusedAudioVariant := server.refusedAudioVariants[videoID]
 	fixture720p := server.videos720p[videoID].Fixture720p
+	pictures := server.videos720p[videoID].DASHPictures
 	fixturePlayer := server.fixturePlayers[videoID]
 	rateLimited := server.rateLimitedVideos[videoID]
 	liveOffline := server.liveOfflineVideos[videoID]
@@ -584,6 +585,9 @@ func (server *Server) rawPlayerResponse(videoID string) map[string]any {
 		formats := dashFormats(videoID)
 		formats[0]["url"] = fixtureURL(fixture720p, videoID)
 		return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": formats})
+	}
+	if len(pictures) > 0 {
+		return dashPicturesPlayerResponse(videoID, pictures)
 	}
 	return selectedPlayerResponse(videoID, sabr)
 }
@@ -830,6 +834,16 @@ func dashFormats(videoID string) []map[string]any {
 
 func dashPlayerResponse(videoID string) map[string]any {
 	return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": dashFormats(videoID)})
+}
+
+// dashPicturesPlayerResponse is a DASH video with pictures of other sizes.
+func dashPicturesPlayerResponse(videoID string, pictures [][2]int) map[string]any {
+	formats := dashFormats(videoID)
+	for index, size := range pictures {
+		formats[index]["width"], formats[index]["height"] = size[0], size[1]
+		formats[index]["url"] = fixtureURL(fmt.Sprintf("dash-range/%d/manifest-stream0.mp4", size[1]), videoID)
+	}
+	return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": formats})
 }
 
 func refusedAudioVariantPlayerResponse(videoID string) map[string]any {

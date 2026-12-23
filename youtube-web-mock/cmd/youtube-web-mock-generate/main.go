@@ -184,7 +184,15 @@ func generateHLSMaster(output string, commands map[string][]string) error {
 }
 
 func generateDASHRanges(ctx context.Context, output string, commands map[string][]string) error {
-	for _, rendition := range []struct{ name, size string }{{"720", video720Size}, {"1080", video1080Size}} {
+	// Named by height. The last three are what a 720p video has under it, and
+	// the two best pictures of one much wider than 16:9.
+	for _, rendition := range []struct{ name, size string }{
+		{"720", video720Size},
+		{"1080", video1080Size},
+		{"480", "854x480"},
+		{"464", "1280x464"},
+		{"696", "1920x696"},
+	} {
 		directory := filepath.Join(output, "dash-range", rendition.name)
 		if err := os.MkdirAll(directory, fixtureDirectoryMode); err != nil {
 			return err
