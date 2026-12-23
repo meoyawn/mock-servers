@@ -13,7 +13,7 @@ import (
 
 const (
 	playlistControlBodyLimit = 1 << 20
-	continuationFieldCount   = 3
+	continuationFieldCount   = 4
 )
 
 // CookieSession contains only synthetic test credentials. Never use browser exports here.
@@ -119,16 +119,23 @@ type PlaylistFixture struct {
 	PreferenceForm bool `json:"preference_form,omitempty"`
 	ItemSection    bool `json:"item_section,omitempty"`
 	UnknownAlert   bool `json:"unknown_alert,omitempty"`
+	// Sort is the order its pages are in, by its name in the sort menu a
+	// podcast's playlist has: Latest, Oldest, Popular or Creator provided.
+	// Asked for Latest or Oldest, it lists by PublishedAt instead. Without
+	// one it has no menu, as other playlists have none.
+	Sort string `json:"sort,omitempty"`
 }
 
 func (server *Server) configurePlaylist(writer http.ResponseWriter, request *http.Request) {
 	var fixture PlaylistFixture
 	if err := json.NewDecoder(io.LimitReader(request.Body, playlistControlBodyLimit)).
 		Decode(&fixture); err != nil || !validPlaylistID(fixture.ID) ||
-		len(fixture.Pages) == 0 {
+		len(fixture.Pages) == 0 || !validPlaylistSort(fixture.Sort) {
 		http.Error(writer, "invalid playlist fixture", http.StatusBadRequest)
 		return
 	}
+	// YouTube's sort menu heads an item section.
+	fixture.ItemSection = fixture.ItemSection || fixture.Sort != ""
 	media := make(map[string]map[string]any)
 	for _, page := range fixture.Pages {
 		for _, video := range page {
@@ -215,11 +222,12 @@ func (video PlaylistVideo) loginReason() string {
 }
 
 func (server *Server) servePlaylist(writer io.Writer, request *http.Request) {
-	id, page, showUnavailable, err := parsePlaylistRequest(request)
+	asked, err := parsePlaylistRequest(request)
 	if err != nil {
 		writeProxyResponse(writer, http.StatusBadRequest, err.Error())
 		return
 	}
+	id, page := asked.id, asked.page
 	// Each page is also recorded under its gate's name, id:page, so a test
 	// can tell a first page from the ones listing goes on to.
 	server.recordFor(id, request)
@@ -244,18 +252,22 @@ func (server *Server) servePlaylist(writer io.Writer, request *http.Request) {
 		writeProxyResponse(writer, http.StatusBadRequest, "page outside fixture")
 		return
 	}
-	entries := playlistEntries(fixture.Pages[page], fixture.TitlePrefix, showUnavailable)
-	writeJSON(writer, playlistPageResponse(fixture, entries, id, page, showUnavailable))
+	fixture, err = fixture.sorted(asked.sort)
+	if err != nil {
+		writeProxyResponse(writer, http.StatusBadRequest, err.Error())
+		return
+	}
+	entries := playlistEntries(fixture.Pages[page], fixture.TitlePrefix, asked.showUnavailable)
+	writeJSON(writer, playlistPageResponse(fixture, entries, asked))
 }
 
 //nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
-func playlistPageResponse(fixture PlaylistFixture, entries []map[string]any,
-	id string, page int, showUnavailable bool,
-) map[string]any {
+func playlistPageResponse(fixture PlaylistFixture, entries []map[string]any, asked playlistRequest) map[string]any {
+	id, page := asked.id, asked.page
 	if page+1 < len(fixture.Pages) {
 		// Continuation tokens retain the initial browse mode, independently of
 		// the stable id:page request gates used by integrated tests.
-		token := fmt.Sprintf("%s:%d:%t", id, page+1, showUnavailable)
+		token := fmt.Sprintf("%s:%d:%t:%s", id, page+1, asked.showUnavailable, asked.sort)
 		if fixture.ItemSection {
 			entries = append(entries, playlistContinuationView(token))
 		} else {
@@ -289,12 +301,12 @@ func playlistPageResponse(fixture PlaylistFixture, entries []map[string]any,
 		}
 		return response
 	}
-	return playlistInitialResponse(fixture, entries, id, showUnavailable)
+	return playlistInitialResponse(fixture, entries, asked.showUnavailable)
 }
 
 //nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
 func playlistInitialResponse(fixture PlaylistFixture, entries []map[string]any,
-	id string, showUnavailable bool,
+	showUnavailable bool,
 ) map[string]any {
 	title := fixture.Title
 	if title == "" {
@@ -326,7 +338,7 @@ func playlistInitialResponse(fixture PlaylistFixture, entries []map[string]any,
 	}
 	response["sidebar"] = playlistSidebar(fixture, title)
 	if fixture.ItemSection {
-		response["contents"] = playlistSectionContents(entries, id)
+		response["contents"] = playlistSectionContents(fixture, entries)
 	}
 	if fixture.PreferenceForm {
 		response["actions"] = playlistPreferences()
@@ -369,37 +381,46 @@ func validPlaylistID(id string) bool {
 	return strings.HasPrefix(id, "PL") || strings.HasPrefix(id, "UU")
 }
 
-func parsePlaylistRequest(request *http.Request) (string, int, bool, error) {
+// playlistRequest is what a browse request asks of a playlist: one of its
+// pages, in the order sort names, or its own.
+type playlistRequest struct {
+	id              string
+	page            int
+	showUnavailable bool
+	sort            string
+}
+
+func parsePlaylistRequest(request *http.Request) (playlistRequest, error) {
 	var body struct {
 		BrowseID     string `json:"browseId"`
 		Continuation string `json:"continuation"`
 		Params       string `json:"params"`
 	}
 	if err := json.NewDecoder(io.LimitReader(request.Body, controlBodyLimit)).Decode(&body); err != nil {
-		return "", 0, false, errors.New("invalid playlist request")
+		return playlistRequest{}, errors.New("invalid playlist request")
 	}
-	id, page := strings.TrimPrefix(body.BrowseID, "VL"), 0
-	showUnavailable := body.Params == "wgYCCAA="
+	asked := playlistRequest{id: strings.TrimPrefix(body.BrowseID, "VL")}
+	asked.showUnavailable, asked.sort = parsePlaylistParams(body.Params)
 	if body.Continuation != "" {
 		parts := strings.Split(body.Continuation, ":")
 		if len(parts) != continuationFieldCount {
-			return "", 0, false, errors.New("invalid continuation")
+			return playlistRequest{}, errors.New("invalid continuation")
 		}
-		id = parts[0]
+		asked.id, asked.sort = parts[0], parts[3]
 		var err error
-		page, err = strconv.Atoi(parts[1])
+		asked.page, err = strconv.Atoi(parts[1])
 		if err != nil {
-			return "", 0, false, errors.New("invalid page")
+			return playlistRequest{}, errors.New("invalid page")
 		}
-		showUnavailable, err = strconv.ParseBool(parts[2])
+		asked.showUnavailable, err = strconv.ParseBool(parts[2])
 		if err != nil {
-			return "", 0, false, errors.New("invalid availability mode")
+			return playlistRequest{}, errors.New("invalid availability mode")
 		}
 	}
-	if !validPlaylistID(id) {
-		return "", 0, false, errors.New("invalid playlist")
+	if !validPlaylistID(asked.id) {
+		return playlistRequest{}, errors.New("invalid playlist")
 	}
-	return id, page, showUnavailable, nil
+	return asked, nil
 }
 
 func playlistEntries(videos []PlaylistVideo, titlePrefix string, showUnavailable bool) []map[string]any {
@@ -695,9 +716,13 @@ func playlistSidebar(fixture PlaylistFixture, title string) map[string]any {
 }
 
 //nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
-func playlistSectionContents(entries []map[string]any, id string) map[string]any {
+func playlistSectionContents(fixture PlaylistFixture, entries []map[string]any) map[string]any {
 	// Structural fixture based on the 2026-10-22 capture: members belong
 	// to ItemSection, with a sibling continuation outside that listing.
+	section := map[string]any{"contents": entries}
+	if fixture.Sort != "" {
+		section["header"] = playlistSortMenu(fixture)
+	}
 	return map[string]any{
 		"twoColumnBrowseResultsRenderer": map[string]any{"tabs": []any{
 			map[string]any{
@@ -706,9 +731,9 @@ func playlistSectionContents(entries []map[string]any, id string) map[string]any
 					"content": map[string]any{
 						"sectionListRenderer": map[string]any{"contents": []any{
 							map[string]any{
-								"itemSectionRenderer": map[string]any{"contents": entries},
+								"itemSectionRenderer": section,
 							},
-							playlistContinuationView("sibling:" + id),
+							playlistContinuationView("sibling:" + fixture.ID),
 						}},
 					},
 				},

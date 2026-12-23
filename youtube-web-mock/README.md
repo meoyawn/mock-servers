@@ -56,6 +56,11 @@ curl --proxy http://127.0.0.1:3128 --cacert .cache/ca/youtube-web-mock-ca.pem \
 Test controls (`/__mock__/playlist`, `channel`, `search`, `gate`,
 `range-failure`, `media-window`, `requests`) are plain HTTP on the same port.
 
+A playlist's `sort` (`Latest`, `Oldest`, `Popular` or `Creator provided`) names
+the order its `pages` are in and gives it the sort menu YouTube puts over a
+podcast's playlist. Asked for Latest or Oldest with that menu's `params`, alone
+or after those that list unavailable videos, it lists by `published_at`.
+
 A playlist video's `captions` become caption tracks in every player client's
 response, at signed `/api/timedtext` addresses that name `fmt=srv3`. The mock
 serves only `fmt=json3`, the way YouTube writes it: a captioner's track as one
