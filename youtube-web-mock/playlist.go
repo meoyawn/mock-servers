@@ -106,6 +106,7 @@ type videoDates struct {
 type PlaylistFixture struct {
 	ID          string            `json:"id"`
 	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
 	ArtworkURL  string            `json:"artwork_url,omitempty"`
 	TitlePrefix string            `json:"title_prefix,omitempty"`
 	Pages       [][]PlaylistVideo `json:"pages"`
@@ -312,8 +313,13 @@ func playlistInitialResponse(fixture PlaylistFixture, entries []map[string]any,
 	if title == "" {
 		title = "Local sync playlist " + fixture.ID
 	}
+	metadata := map[string]string{"title": title}
+	// YouTube leaves the key out of a playlist that has no description.
+	if fixture.Description != "" {
+		metadata["description"] = fixture.Description
+	}
 	response := map[string]any{
-		"metadata": map[string]any{"playlistMetadataRenderer": map[string]string{"title": title}},
+		"metadata": map[string]any{"playlistMetadataRenderer": metadata},
 		"contents": map[string]any{
 			"twoColumnBrowseResultsRenderer": map[string]any{
 				"tabs": []map[string]any{
