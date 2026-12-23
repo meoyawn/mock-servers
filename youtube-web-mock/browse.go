@@ -40,6 +40,8 @@ type ChannelShort struct {
 type Owner struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Avatar is the address of its square picture, less the size YouTube ends it with.
+	Avatar string `json:"avatar,omitempty"`
 }
 
 // videoDetails is what a video's player says over its fixture's own.
@@ -81,6 +83,22 @@ func (owner Owner) byline() map[string]any {
 			"browseEndpoint": map[string]string{"browseId": owner.ID},
 		},
 	}}}
+}
+
+// thumbnail is a channel's picture in the sizes a playlist's sidebar lists.
+//
+//nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
+func (owner Owner) thumbnail() map[string]any {
+	thumbnails := []any{}
+	if owner.Avatar != "" {
+		for _, size := range []int{48, 88, 176} {
+			thumbnails = append(thumbnails, map[string]any{
+				"url":   fmt.Sprintf("%s=s%d-c-k-c0x00ffffff-no-rj", owner.Avatar, size),
+				"width": size, "height": size,
+			})
+		}
+	}
+	return map[string]any{"thumbnails": thumbnails}
 }
 
 // serveBrowse tells a channel's page from a playlist's.

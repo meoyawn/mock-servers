@@ -724,7 +724,7 @@ func playlistSidebar(fixture PlaylistFixture, title string) map[string]any {
 		items = append(items, map[string]any{"playlistSidebarSecondaryInfoRenderer": map[string]any{
 			"videoOwner": map[string]any{"videoOwnerRenderer": map[string]any{
 				"title":     fixture.Owner.byline(),
-				"thumbnail": map[string]any{"thumbnails": []any{}},
+				"thumbnail": fixture.Owner.thumbnail(),
 			}},
 		}})
 	}
