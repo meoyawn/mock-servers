@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -553,6 +554,7 @@ func (server *Server) rawPlayerResponse(videoID string) map[string]any {
 	refusedAudioVariant := server.refusedAudioVariants[videoID]
 	fixture720p := server.videos720p[videoID].Fixture720p
 	pictures := server.videos720p[videoID].DASHPictures
+	combinedFile := server.videos720p[videoID].CombinedFile
 	fixturePlayer := server.fixturePlayers[videoID]
 	rateLimited := server.rateLimitedVideos[videoID]
 	liveOffline := server.liveOfflineVideos[videoID]
@@ -586,8 +588,11 @@ func (server *Server) rawPlayerResponse(videoID string) map[string]any {
 		formats[0]["url"] = fixtureURL(fixture720p, videoID)
 		return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": formats})
 	}
+	if combinedFile {
+		return combinedFilePlayerResponse(videoID, pictures)
+	}
 	if len(pictures) > 0 {
-		return dashPicturesPlayerResponse(videoID, pictures)
+		return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": dashPictures(videoID, pictures)})
 	}
 	return selectedPlayerResponse(videoID, sabr)
 }
@@ -836,14 +841,43 @@ func dashPlayerResponse(videoID string) map[string]any {
 	return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": dashFormats(videoID)})
 }
 
-// dashPicturesPlayerResponse is a DASH video with pictures of other sizes.
-func dashPicturesPlayerResponse(videoID string, pictures [][2]int) map[string]any {
+// dashPictures are a DASH video's streams with pictures of other sizes.
+func dashPictures(videoID string, pictures [][2]int) []map[string]any {
 	formats := dashFormats(videoID)
+	audio := formats[len(formats)-1]
+	formats = formats[:len(pictures)]
 	for index, size := range pictures {
 		formats[index]["width"], formats[index]["height"] = size[0], size[1]
 		formats[index]["url"] = fixtureURL(fmt.Sprintf("dash-range/%d/manifest-stream0.mp4", size[1]), videoID)
 	}
-	return dashPlayerWithStreaming(videoID, map[string]any{"adaptiveFormats": formats})
+	return append(formats, audio)
+}
+
+// combinedFilePlayerResponse is a DASH video that also has one file with both
+// picture and sound.
+//
+//nolint:mnd // Independent provider response contracts keep their wire keys and fixture values literal.
+func combinedFilePlayerResponse(videoID string, pictures [][2]int) map[string]any {
+	formats := dashFormats(videoID)
+	if len(pictures) > 0 {
+		formats = dashPictures(videoID, pictures)
+	}
+	return dashPlayerWithStreaming(videoID, map[string]any{
+		"adaptiveFormats": formats,
+		"formats": []map[string]any{{
+			"itag":            18,
+			"url":             fixtureURL("fallback/360.mp4", videoID),
+			"mimeType":        "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+			"bitrate":         500_000,
+			"width":           640,
+			"height":          360,
+			"fps":             30,
+			"qualityLabel":    "360p",
+			"audioQuality":    "AUDIO_QUALITY_LOW",
+			"audioSampleRate": "22050",
+			"audioChannels":   2,
+		}},
+	})
 }
 
 func refusedAudioVariantPlayerResponse(videoID string) map[string]any {
@@ -1825,7 +1859,11 @@ func (server *Server) rewriteClientMedia(response map[string]any, videoID, clien
 	mobileProbeForbidden := server.mobileForbiddenProbes[videoID]
 	embeddedForbidden := server.embeddedForbiddenMedia[videoID]
 	nativeForbidden := server.nativeForbiddenMedia[videoID]
+	withheld := slices.Contains(server.videos720p[videoID].WithheldFrom, client)
 	server.mu.Unlock()
+	if withheld {
+		applySABRResponse(response)
+	}
 	if mobileProbeForbidden || embeddedForbidden || nativeForbidden {
 		rewritePlayerStreamURLs(response, func(source string) string {
 			return source + "&playback_client=" + client

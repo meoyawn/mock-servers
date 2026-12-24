@@ -50,7 +50,8 @@ type PlaylistVideo struct {
 	RefusedAudioVariant bool   `json:"refused_audio_variant,omitempty"`
 	// Refused720p refuses the downloads of a DASH video's 720p picture.
 	// Fixture720p serves another fixture as that picture. DASHPictures are its
-	// two pictures, the smaller first, in place of 1280x720 and 1920x1080.
+	// pictures, two at most and the smaller first, in place of 1280x720 and
+	// 1920x1080.
 	Refused720p               bool     `json:"refused_720p,omitempty"`
 	Fixture720p               string   `json:"fixture_720p,omitempty"`
 	DASHPictures              [][2]int `json:"dash_pictures,omitempty"`
@@ -70,7 +71,16 @@ type PlaylistVideo struct {
 	SABR                   bool `json:"sabr,omitempty"`
 	MobileSABR             bool `json:"mobile_sabr,omitempty"`
 	EmbeddingDisabled      bool `json:"embedding_disabled,omitempty"`
-	PlayerDisconnect       bool `json:"player_disconnect,omitempty"`
+	// CombinedFile lists, beside a DASH video's streams, the 640x360 file with
+	// both picture and sound that YouTube has of most videos. YouTube declares
+	// its sound low-complexity AAC at 22.05 kHz, as it is here; theirs is really
+	// high-efficiency AAC over that rate, which FFmpeg has no encoder for.
+	CombinedFile bool `json:"combined_file,omitempty"`
+	// WithheldFrom are the player clients, by number, that YouTube lists the
+	// DASH streams to without their URLs, as it does for accounts it serves
+	// only over its own streaming protocol.
+	WithheldFrom     []string `json:"withheld_from,omitempty"`
+	PlayerDisconnect bool     `json:"player_disconnect,omitempty"`
 	// RateLimited answers every player client the way YouTube answers a
 	// session it has rate-limited; NativeRateLimited limits only VisionOS.
 	RateLimited       bool `json:"rate_limited,omitempty"`

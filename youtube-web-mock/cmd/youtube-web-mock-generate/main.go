@@ -25,6 +25,7 @@ const (
 	durationSeconds        = "2"
 	fixtureDirectoryMode   = 0o755
 	fixtureFileMode        = 0o644
+	video360Size           = "640x360"
 	video720Size           = "1280x720"
 	video1080Size          = "1920x1080"
 	lavfiFormat            = "lavfi"
@@ -184,14 +185,15 @@ func generateHLSMaster(output string, commands map[string][]string) error {
 }
 
 func generateDASHRanges(ctx context.Context, output string, commands map[string][]string) error {
-	// Named by height. The last three are what a 720p video has under it, and
-	// the two best pictures of one much wider than 16:9.
+	// Named by height. The last four are what a 720p video has under it, the
+	// two best pictures of one much wider than 16:9, and the best of a 360p one.
 	for _, rendition := range []struct{ name, size string }{
 		{"720", video720Size},
 		{"1080", video1080Size},
 		{"480", "854x480"},
 		{"464", "1280x464"},
 		{"696", "1920x696"},
+		{"360", video360Size},
 	} {
 		directory := filepath.Join(output, "dash-range", rendition.name)
 		if err := os.MkdirAll(directory, fixtureDirectoryMode); err != nil {
@@ -245,7 +247,12 @@ func generateDASHRanges(ctx context.Context, output string, commands map[string]
 }
 
 func generateFallback(ctx context.Context, output string, commands map[string][]string) error {
-	for _, rendition := range []struct{ name, size string }{{"720", video720Size}, {"1080", video1080Size}} {
+	// YouTube declares the sound of its 360p file sampled at 22.05 kHz.
+	for _, rendition := range []struct{ name, size, sampleRate string }{
+		{"360", video360Size, "22050"},
+		{"720", video720Size, "48000"},
+		{"1080", video1080Size, "48000"},
+	} {
 		path := filepath.Join(output, "fallback", rendition.name+".mp4")
 		if err := os.MkdirAll(filepath.Dir(path), fixtureDirectoryMode); err != nil {
 			return err
@@ -273,7 +280,7 @@ func generateFallback(ctx context.Context, output string, commands map[string][]
 			"-profile:a",
 			"aac_low",
 			"-ar",
-			"48000",
+			rendition.sampleRate,
 			"-ac",
 			"2",
 			"-movflags",
