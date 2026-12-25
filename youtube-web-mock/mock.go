@@ -111,6 +111,7 @@ type Server struct {
 	mediaPadding            map[string]uint32
 	nativeUnavailableVideos map[string]bool
 	cookieSessions          map[string]*CookieSession
+	signedOut               map[string]bool
 	playerDisconnects       map[string]bool
 	rateLimitedVideos       map[string]bool
 	nativeRateLimited       map[string]bool
@@ -236,6 +237,9 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	case http.MethodPost + " " + "/__mock__/search":
 		server.configureSearch(writer, request)
 		return
+	case http.MethodPost + " " + "/__mock__/account":
+		server.configureAccount(writer, request)
+		return
 	case http.MethodPost + " " + "/__mock__/gate":
 		server.configureGate(writer, request)
 		return
@@ -309,7 +313,9 @@ func (server *Server) serveConnect(writer http.ResponseWriter, request *http.Req
 	}
 	server.record(proxied)
 	server.waitForGate(requestContext(proxied))
-	server.serveProxied(tlsConnection, proxied)
+	if !server.serveAccount(tlsConnection, proxied) {
+		server.serveProxied(tlsConnection, proxied)
+	}
 }
 
 func (server *Server) configureGate(writer http.ResponseWriter, request *http.Request) {
@@ -1170,7 +1176,7 @@ func writeJSON(writer io.Writer, value any) {
 func allowedHost(value string) bool {
 	host := strings.ToLower(strings.TrimSuffix(value, "."))
 	return host == "youtube.com" || host == youtubeWebHost || host == "m.youtube.com" ||
-		host == "music.youtube.com" ||
+		host == "music.youtube.com" || host == accountsHost ||
 		strings.HasSuffix(host, ".googlevideo.com")
 }
 
@@ -1321,6 +1327,7 @@ func newLeafCertificate(caTemplate *x509.Certificate, caKey *ecdsa.PrivateKey,
 			"www.youtube.com",
 			"m.youtube.com",
 			"music.youtube.com",
+			accountsHost,
 			"googlevideo.com",
 			"*.googlevideo.com",
 		},
@@ -1522,14 +1529,14 @@ func (server *Server) servePlayer(writer io.Writer, request *http.Request) {
 	state := server.playerAccess(body.VideoID)
 	session := state.session
 	client := request.Header.Get("X-Youtube-Client-Name")
-	if session != nil && client != "101" && !session.authorizes(request) {
+	if session.refuses(request, client) || server.ended(request) {
 		writeJSON(writer, map[string]any{"playabilityStatus": map[string]string{
 			"status": "LOGIN_REQUIRED", "reason": botCheckReason,
 		}})
 		return
 	}
 	response := server.playerResponse(body.VideoID)
-	if body.Playback.Content.Timestamp != playerTimestamp {
+	if body.Playback.Content.Timestamp != session.timestamp(client) {
 		writeProxyResponse(writer, http.StatusForbidden, "Playback requires a player timestamp")
 		return
 	}
@@ -1538,6 +1545,7 @@ func (server *Server) servePlayer(writer io.Writer, request *http.Request) {
 	}
 
 	server.rewriteClientMedia(response, body.VideoID, client)
+	session.holdBack(response)
 	if session != nil && session.Rotate != "" {
 		writeRotatedPlayer(writer, response, session.Rotate)
 		return
@@ -1549,7 +1557,7 @@ func (server *Server) servePlayer(writer io.Writer, request *http.Request) {
 // does: no session handed them out, or they were the first to ask for a video
 // that bot-checks its first visitor, every time they ask.
 func (server *Server) visitorRefusal(videoID, visitor string) string {
-	if !strings.HasPrefix(visitor, anonymousVisitor) {
+	if !strings.HasPrefix(visitor, anonymousVisitor) && visitor != accountVisitor {
 		return "Anonymous visitor session missing"
 	}
 	server.mu.Lock()
@@ -1602,9 +1610,11 @@ type playerAccess struct {
 func (server *Server) playerAccess(videoID string) playerAccess {
 	server.mu.Lock()
 	defer server.mu.Unlock()
+	session := server.cookieSessions[videoID]
 	return playerAccess{
-		session:           server.cookieSessions[videoID],
-		sabr:              server.sabrVideos[videoID],
+		session: session,
+		// What the web client gives a signed-in account.
+		sabr:              server.sabrVideos[videoID] || (session != nil && session.TV),
 		mobileSABR:        server.mobileSABR[videoID],
 		embeddingDisabled: server.embeddingDisabled[videoID],
 		nativeUnavailable: server.nativeUnavailableVideos[videoID],
@@ -1617,7 +1627,7 @@ func (session *CookieSession) authorizes(request *http.Request) bool {
 	if err != nil || !validCookieAuth(request) {
 		return false
 	}
-	return cookie.Value == session.Expected || (session.Rotate != "" && cookie.Value == session.Rotate)
+	return session.holds(cookie.Value)
 }
 
 func applyPlayerClient(writer io.Writer, request *http.Request, input playerRequest,
@@ -1910,7 +1920,7 @@ func (server *Server) mediaForbidden(request *http.Request, context string) (str
 	embeddedForbidden := server.embeddedForbiddenMedia[context]
 	nativeForbidden := server.nativeForbiddenMedia[context]
 	server.mu.Unlock()
-	if mobileProbeForbidden && request.URL.Query().Get("playback_client") == "2" {
+	if heldBack(request) || (mobileProbeForbidden && request.URL.Query().Get("playback_client") == "2") {
 		return "", true
 	}
 	if nativeForbidden && request.URL.Query().Get("playback_client") == "101" {

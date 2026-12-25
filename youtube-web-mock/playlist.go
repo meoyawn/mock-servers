@@ -20,6 +20,11 @@ const (
 type CookieSession struct {
 	Expected string `json:"expected"`
 	Rotate   string `json:"rotate,omitempty"`
+	// TV shows it to nobody signed out, and to its account through a TV client
+	// alone, by the TV player script (tvPlayerScript).
+	TV bool `json:"tv,omitempty"`
+	// AdsMS is how long the ads before it last, which hold back its streams.
+	AdsMS int `json:"ads_ms,omitempty"`
 }
 
 // PlaylistVideo models visible and unavailable entries independently of absence.
