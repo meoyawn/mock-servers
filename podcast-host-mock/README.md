@@ -15,7 +15,9 @@ A podcast's host, and Apple's podcast directory that finds its shows.
 - `GET /search`: Apple's search, which finds a show by `term=about <title>` and, with
   `entity=podcastEpisode`, its episode; `once about <title>` finds an episode its feed no longer
   has. Its feed is `/feed.xml?title=<title>` on this host as `localhost`, encoded as the URL's own.
-- `GET /lookup`: Apple's lookup by id, which knows no show by one.
+- `GET /lookup`: Apple's lookup by `id`, which knows the shows its search has found, by the
+  `collectionId` it gave them; with `entity=podcastEpisode`, their first episode too, whose `trackId`
+  is the same.
 - Apple's charts, any path with `/rss/toppodcasts/` (the older one) or `/podcasts/top/` (the newer):
   empty.
 

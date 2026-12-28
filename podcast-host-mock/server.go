@@ -4,7 +4,8 @@
 // of WebVTT. It answers for Apple's podcast directory too, which
 // finds those shows and their episodes by what a search says
 // ("about <title>", "once about <title>" for an episode a feed no longer
-// has) and nothing else, its chart empty; and for Listenjar's own feeds, at
+// has) and nothing else, looks up by id those its search found, and has an
+// empty chart; and for Listenjar's own feeds, at
 // /listenjar/<feed id>.xml. A test publishes a show's next episode at
 // /test/episodes. What it doesn't have answers 501 and is listed at
 // /test/unknown.
@@ -18,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +37,8 @@ const (
 	// Every episode is ten minutes long.
 	episodeMillis = 10 * 60 * 1000
 	gone          = "once about "
+	// episodes is what Apple calls an episode, asked for or answered.
+	episodes = "podcastEpisode"
 )
 
 // Server is one host.
@@ -45,6 +49,9 @@ type Server struct {
 	// published is how many episodes each show, by title, has had published
 	// since the host started.
 	published map[string]int
+	// searched is the title of each show the directory's search found, by the
+	// id it gave.
+	searched map[uint32]string
 }
 
 // NewServer serves a new host on addr.
@@ -57,7 +64,7 @@ func NewServer(addr string) (*http.Server, error) {
 
 // NewHandler is a new host.
 func NewHandler() *Server {
-	server := &Server{mux: http.NewServeMux(), published: map[string]int{}}
+	server := &Server{mux: http.NewServeMux(), published: map[string]int{}, searched: map[uint32]string{}}
 	nothing := func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNotFound) }
 	server.mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.WriteHeader(http.StatusNoContent)
@@ -66,11 +73,8 @@ func NewHandler() *Server {
 	server.mux.HandleFunc("POST /test/episodes", server.publish)
 	server.mux.HandleFunc("GET "+feedPath, server.feed)
 	server.mux.HandleFunc("GET /listenjar/{file}", listenjarFeed)
-	server.mux.HandleFunc("GET /search", search)
-	// Apple's lookup by id: it knows no show by one.
-	server.mux.HandleFunc("GET /lookup", func(writer http.ResponseWriter, _ *http.Request) {
-		nothingFound(writer)
-	})
+	server.mux.HandleFunc("GET /search", server.search)
+	server.mux.HandleFunc("GET /lookup", server.lookup)
 	server.mux.HandleFunc("GET "+transcriptPath, transcriptFile)
 	// Asked for chapters, or a connection to play on: there's nothing to it.
 	server.mux.HandleFunc("GET "+audioPath, nothing)
@@ -134,11 +138,11 @@ func local(request *http.Request) string {
 
 // nothingFound answers as Apple's directory does when it has nothing.
 func nothingFound(writer http.ResponseWriter) {
-	answer(writer, map[string]any{"results": []any{}})
+	answerFound(writer, []any{})
 }
 
 // search is Apple's answer to a search.
-func search(writer http.ResponseWriter, request *http.Request) {
+func (server *Server) search(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	term := query.Get("term")
 	lost := strings.HasPrefix(term, gone)
@@ -150,22 +154,63 @@ func search(writer http.ResponseWriter, request *http.Request) {
 	found := FeedURL(local(request), title)
 	results := []any{}
 	switch {
-	case query.Get("entity") == "podcastEpisode":
+	case query.Get("entity") == episodes:
 		name, guid := EpisodeTitle, "1"
 		if lost {
 			name, guid = "Ten minutes lost", "gone"
 		}
-		results = append(results, map[string]any{
-			"wrapperType": "podcastEpisode", "trackId": id(title), "trackName": name,
-			"collectionName": title, "feedUrl": found, "episodeGuid": guid,
-			"releaseDate": "2026-11-28T12:00:00Z", "trackTimeMillis": episodeMillis,
-		})
+		results = append(results, episode(title, found, name, guid))
 	case !lost:
-		results = append(results, map[string]any{
-			"collectionId": id(title), "collectionName": title, "artistName": "Nobody", "feedUrl": found, "trackCount": 1,
-		})
+		results = append(results, show(title, found))
 	}
+	server.mu.Lock()
+	server.searched[id(title)] = title
+	server.mu.Unlock()
+	answerFound(writer, results)
+}
+
+// lookup is Apple's answer for an id its search gave: the show, and with
+// `entity=podcastEpisode` its first episode, whose id is the show's.
+func (server *Server) lookup(writer http.ResponseWriter, request *http.Request) {
+	query := request.URL.Query()
+	number, err := strconv.ParseUint(query.Get("id"), 10, 32)
+	if err != nil {
+		nothingFound(writer)
+		return
+	}
+	server.mu.Lock()
+	title, known := server.searched[uint32(number)]
+	server.mu.Unlock()
+	if !known {
+		nothingFound(writer)
+		return
+	}
+	found := FeedURL(local(request), title)
+	results := []any{show(title, found)}
+	if query.Get("entity") == episodes {
+		results = append(results, episode(title, found, EpisodeTitle, "1"))
+	}
+	answerFound(writer, results)
+}
+
+func answerFound(writer http.ResponseWriter, results []any) {
 	answer(writer, map[string]any{"results": results})
+}
+
+// show is Apple's entry of the show titled title, whose feed is found.
+func show(title, found string) map[string]any {
+	return map[string]any{
+		"collectionId": id(title), "collectionName": title, "artistName": "Nobody", "feedUrl": found, "trackCount": 1,
+	}
+}
+
+// episode is Apple's entry of an episode of the show titled title.
+func episode(title, found, name, guid string) map[string]any {
+	return map[string]any{
+		"wrapperType": episodes, "trackId": id(title), "trackName": name,
+		"collectionName": title, "feedUrl": found, "episodeGuid": guid,
+		"releaseDate": "2026-11-28T12:00:00Z", "trackTimeMillis": episodeMillis,
+	}
 }
 
 func id(title string) uint32 {
