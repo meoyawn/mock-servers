@@ -63,6 +63,9 @@ type PlaylistVideo struct {
 	MobileMediaProbeForbidden bool     `json:"mobile_media_probe_forbidden,omitempty"`
 	EmbeddedMediaForbidden    bool     `json:"embedded_media_forbidden,omitempty"`
 	NativeMediaForbidden      bool     `json:"native_media_forbidden,omitempty"`
+	// NativeMediaCutShort gives only the first range of what NativeMediaForbidden
+	// refuses whole, as YouTube does for a network it has grown wary of.
+	NativeMediaCutShort bool `json:"native_media_cut_short,omitempty"`
 	// MediaPaddingBytes lengthens each of its MP4 media files with a free box
 	// that long, which players skip, so that downloading one takes several
 	// ranges, as a long video's does.
@@ -217,6 +220,7 @@ func (server *Server) configureMedia(video PlaylistVideo) {
 	server.mobileForbiddenProbes[video.ID] = video.MobileMediaProbeForbidden
 	server.embeddedForbiddenMedia[video.ID] = video.EmbeddedMediaForbidden
 	server.nativeForbiddenMedia[video.ID] = video.NativeMediaForbidden
+	server.nativeCutShortMedia[video.ID] = video.NativeMediaCutShort
 	if server.mediaPadding == nil {
 		server.mediaPadding = make(map[string]uint32)
 	}
@@ -327,7 +331,61 @@ func playlistPageResponse(fixture PlaylistFixture, entries []map[string]any, ask
 		}
 		return response
 	}
+	if asked.mobile {
+		return playlistMobileResponse(fixture, entries)
+	}
 	return playlistInitialResponse(fixture, entries, asked.showUnavailable)
+}
+
+// mobilePageSize is how many videos the mobile website lists first.
+const mobilePageSize = 20
+
+// playlistMobileResponse is a playlist's page on YouTube's mobile website: one
+// column of fewer videos, and how many there are in its header alone, a
+// channel's uploads in one of its own.
+//
+//nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
+func playlistMobileResponse(fixture PlaylistFixture, entries []map[string]any) map[string]any {
+	// Structural fixture based on the 2026-12-28 capture.
+	if len(entries) > mobilePageSize {
+		entries = entries[:mobilePageSize]
+	}
+	count := strconv.Itoa(fixture.videoCount())
+	header := map[string]any{"pageHeaderRenderer": map[string]any{"content": map[string]any{
+		"pageHeaderViewModel": map[string]any{"metadata": map[string]any{"contentMetadataViewModel": map[string]any{
+			"metadataRows": []any{
+				map[string]any{"metadataParts": []any{map[string]any{"text": map[string]string{"content": "Local channel"}}}},
+				map[string]any{"metadataParts": []any{
+					map[string]any{"text": map[string]string{"content": "Playlist"}},
+					map[string]any{"text": map[string]string{"content": count + " videos"}},
+					map[string]any{"text": map[string]string{"content": "1,234 views"}},
+				}},
+			},
+		}}},
+	}}}
+	if strings.HasPrefix(fixture.ID, "UU") {
+		header = map[string]any{"playlistHeaderRenderer": map[string]any{
+			"playlistId": fixture.ID,
+			"numVideosText": map[string]any{"runs": []any{
+				map[string]string{"text": count}, map[string]string{"text": " videos"},
+			}},
+			"viewCountText": map[string]any{"runs": []any{map[string]string{"text": "1,234 views"}}},
+		}}
+	}
+	section := map[string]any{"contents": entries}
+	if fixture.Sort != "" {
+		section["header"] = playlistSortMenu(fixture)
+	}
+	return map[string]any{
+		"header": header,
+		"contents": map[string]any{"singleColumnBrowseResultsRenderer": map[string]any{"tabs": []any{
+			map[string]any{"tabRenderer": map[string]any{"selected": true, "content": map[string]any{
+				"sectionListRenderer": map[string]any{"contents": []any{
+					map[string]any{"itemSectionRenderer": section},
+				}},
+			}}},
+		}}},
+	}
 }
 
 //nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
@@ -419,6 +477,7 @@ type playlistRequest struct {
 	page            int
 	showUnavailable bool
 	sort            string
+	mobile          bool
 }
 
 func parsePlaylistRequest(request *http.Request) (playlistRequest, error) {
@@ -426,11 +485,16 @@ func parsePlaylistRequest(request *http.Request) (playlistRequest, error) {
 		BrowseID     string `json:"browseId"`
 		Continuation string `json:"continuation"`
 		Params       string `json:"params"`
+		Context      struct {
+			Client struct {
+				Name string `json:"clientName"`
+			} `json:"client"`
+		} `json:"context"`
 	}
 	if err := json.NewDecoder(io.LimitReader(request.Body, controlBodyLimit)).Decode(&body); err != nil {
 		return playlistRequest{}, errors.New("invalid playlist request")
 	}
-	asked := playlistRequest{id: strings.TrimPrefix(body.BrowseID, "VL")}
+	asked := playlistRequest{id: strings.TrimPrefix(body.BrowseID, "VL"), mobile: body.Context.Client.Name == "MWEB"}
 	asked.showUnavailable, asked.sort = parsePlaylistParams(body.Params)
 	if body.Continuation != "" {
 		parts := strings.Split(body.Continuation, ":")
@@ -746,7 +810,6 @@ func playlistSidebar(fixture PlaylistFixture, title string) map[string]any {
 	return map[string]any{"playlistSidebarRenderer": map[string]any{"items": items}}
 }
 
-//nolint:goconst // Independent provider response contracts keep their wire keys and fixture values literal.
 func playlistSectionContents(fixture PlaylistFixture, entries []map[string]any) map[string]any {
 	// Structural fixture based on the 2026-10-22 capture: members belong
 	// to ItemSection, with a sibling continuation outside that listing.

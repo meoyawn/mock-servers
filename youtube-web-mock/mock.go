@@ -108,6 +108,7 @@ type Server struct {
 	mobileForbiddenProbes   map[string]bool
 	embeddedForbiddenMedia  map[string]bool
 	nativeForbiddenMedia    map[string]bool
+	nativeCutShortMedia     map[string]bool
 	mediaPadding            map[string]uint32
 	nativeUnavailableVideos map[string]bool
 	cookieSessions          map[string]*CookieSession
@@ -177,7 +178,7 @@ func Start(ctx context.Context, config Config) (*Server, error) {
 	mock.refusedAudioVariants = make(map[string]bool)
 	mock.mobileForbiddenProbes = make(map[string]bool)
 	mock.embeddedForbiddenMedia = make(map[string]bool)
-	mock.nativeForbiddenMedia = make(map[string]bool)
+	mock.nativeForbiddenMedia, mock.nativeCutShortMedia = make(map[string]bool), make(map[string]bool)
 	mock.nativeUnavailableVideos = make(map[string]bool)
 	mock.cookieSessions = make(map[string]*CookieSession)
 	mock.playerDisconnects = make(map[string]bool)
@@ -1868,7 +1869,7 @@ func (server *Server) rewriteClientMedia(response map[string]any, videoID, clien
 	server.mu.Lock()
 	mobileProbeForbidden := server.mobileForbiddenProbes[videoID]
 	embeddedForbidden := server.embeddedForbiddenMedia[videoID]
-	nativeForbidden := server.nativeForbiddenMedia[videoID]
+	nativeForbidden := server.nativeForbiddenMedia[videoID] || server.nativeCutShortMedia[videoID]
 	withheld := slices.Contains(server.videos720p[videoID].WithheldFrom, client)
 	server.mu.Unlock()
 	if withheld {
@@ -1914,26 +1915,33 @@ func (server *Server) mediaRefused(request *http.Request, context string) (strin
 
 func (server *Server) mediaForbidden(request *http.Request, context string) (string, bool) {
 	server.mu.Lock()
-	forbidden := server.forbiddenMedia[context]
-	refusedAudioVariant := server.refusedAudioVariants[context]
+	refused := server.forbiddenMedia[context] ||
+		(server.refusedAudioVariants[context] && request.URL.Query().Get("xtags") == "drc=1")
 	mobileProbeForbidden := server.mobileForbiddenProbes[context]
-	embeddedForbidden := server.embeddedForbiddenMedia[context]
-	nativeForbidden := server.nativeForbiddenMedia[context]
 	server.mu.Unlock()
 	if heldBack(request) || (mobileProbeForbidden && request.URL.Query().Get("playback_client") == "2") {
 		return "", true
 	}
-	if nativeForbidden && request.URL.Query().Get("playback_client") == "101" {
-		return "Video unavailable", true
-	}
-	// A playable response and a successful first range do not prove permission
-	// to download the rest. Refuse only this test's later embedded ranges.
-	if forbidden || (refusedAudioVariant && request.URL.Query().Get("xtags") == "drc=1") ||
-		(embeddedForbidden && request.URL.Query().Get("playback_client") == "56" &&
-			!strings.HasPrefix(request.Header.Get("Range"), "bytes=0-")) {
+	if refused || server.clientMediaForbidden(request, context) {
 		return "Video unavailable", true
 	}
 	return "", false
+}
+
+// clientMediaForbidden refuses what one playback client was given.
+func (server *Server) clientMediaForbidden(request *http.Request, context string) bool {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	// A playable response and a successful first range do not prove permission
+	// to download the rest. Refuse only this test's later ranges.
+	later := !strings.HasPrefix(request.Header.Get("Range"), "bytes=0-")
+	switch request.URL.Query().Get("playback_client") {
+	case "101":
+		return server.nativeForbiddenMedia[context] || (later && server.nativeCutShortMedia[context])
+	case "56":
+		return later && server.embeddedForbiddenMedia[context]
+	}
+	return false
 }
 
 func openMediaFixture(directory, name string) (*os.File, error) {
